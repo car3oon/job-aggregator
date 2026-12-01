@@ -14,6 +14,11 @@ const react = require("react") as typeof import("react");
 const { renderToStaticMarkup } = require("react-dom/server") as typeof import("react-dom/server");
 const { load } = require("cheerio") as typeof import("cheerio");
 
+const cvComparisonLib = loadSource<typeof import("../../src/lib/cv-comparison")>(
+  "src/lib/cv-comparison.ts",
+  { zod: require("zod") }
+);
+
 describe("CV Library alphabetical sorting and hashing", () => {
   test("CvLibraryTab renders CV items sorted alphabetically by label", () => {
     const { CvLibraryTab } = loadSource<typeof import("../../src/components/CvLibraryTab")>(
@@ -212,6 +217,7 @@ describe("CV Library alphabetical sorting and hashing", () => {
         "@/lib/ai-error": { friendlyAiError: (e: unknown, fb: string) => `${fb}: ${e instanceof Error ? e.message : String(e)}` },
         "@/lib/cv-parser": { sha256: (s: string) => s, computeComparedCvHash: () => "hash" },
         "@/lib/cv-hash": { computeWorkPreferencesHash: () => "pref-hash" },
+        "@/lib/cv-comparison": cvComparisonLib,
         "@/lib/ai-model-fallback": { generateObjectWithFallback: async () => ({ object: {}, modelUsed: "test" }) },
         "@/lib/prisma": {
           prisma: {
@@ -242,6 +248,7 @@ describe("CV Library alphabetical sorting and hashing", () => {
         "@/lib/ai-error": { friendlyAiError: (e: unknown, fb: string) => `${fb}: ${e instanceof Error ? e.message : String(e)}` },
         "@/lib/cv-parser": { sha256: (s: string) => `hash(${s})`, computeComparedCvHash: () => "comp-hash" },
         "@/lib/cv-hash": { computeWorkPreferencesHash: () => "pref-hash" },
+        "@/lib/cv-comparison": cvComparisonLib,
         "@/lib/ai-model-fallback": {
           generateObjectWithFallback: async (options: { modelName: string }) => {
             capturedModel = options.modelName;
@@ -322,6 +329,7 @@ describe("CV Library alphabetical sorting and hashing", () => {
         "@/lib/cv-hash": {
           computeWorkPreferencesHash: () => "pref-hash",
         },
+        "@/lib/cv-comparison": cvComparisonLib,
         "@/lib/ai-model-fallback": {
           generateObjectWithFallback: async (options: { prompt: string; system: string }) => {
             capturedPrompt = options.prompt;

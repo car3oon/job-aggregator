@@ -18,12 +18,14 @@ const KNOWN_HOST_SOURCES: Array<{ domain: string; label: string }> = [
   { domain: "weworkremotely.com", label: "WeWorkRemotely" },
 ];
 
+export const MAX_JOB_DESCRIPTION_LENGTH = 100_000;
+
 export const MANUAL_JOB_LIMITS = {
   title: 300,
   url: 2048,
   source: 100,
   company: 200,
-  description: 100_000,
+  description: MAX_JOB_DESCRIPTION_LENGTH,
 } as const;
 
 /**

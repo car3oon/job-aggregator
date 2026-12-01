@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { z } from "zod";
 import { loadSource } from "../helpers.ts";
 
 function authContext() {
@@ -94,6 +95,18 @@ describe("Authentication and access control", () => {
         updateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
       },
       "@/lib/manual-job": { validateManualJobInput: () => ({ ok: false, error: "invalid" }) },
+      "@/lib/job-source": { MAX_JOB_DESCRIPTION_LENGTH: 100_000 },
+      "@/lib/cv-comparison": {
+        CV_COMPARISON_GUARDRAILS: [],
+        CvComparisonSchemaFields: {},
+        WORK_CONTEXT_GUARDRAILS: [],
+        WorkContextSchemaFields: {},
+        formatCandidateCvsPromptSection: () => "",
+        sanitizeXmlBlockContent: (v: string) => v,
+      },
+      "@/lib/ai-error": { friendlyAiError: () => "error" },
+      "@/lib/ai-model-fallback": { generateObjectWithFallback: failBoundary },
+      zod: { z },
       "@/lib/prisma": { prisma },
       "next/cache": { revalidatePath: failBoundary },
       "@/scripts/scraper/engine": {},
@@ -106,6 +119,9 @@ describe("Authentication and access control", () => {
       job: {
         updateJobApplicationStatus: ["id", "APPLIED"],
         addManualJob: [{ title: "Dev", url: "https://linkedin.com/jobs/1", description: "Desc", categoryIds: [], workPreferenceIds: [] }],
+      },
+      cvMatchActions: {
+        matchCvToJobText: ["React developer role"],
       },
     };
     for (const [file, calls] of Object.entries(cases)) {
@@ -152,9 +168,11 @@ describe("Authentication and access control", () => {
       "@/app/actions/cvActions": { listCvVersions: async () => [] },
       "@/components/CvLibraryTab": { CvLibraryTab: () => null },
       "@/components/AddJobForm": { AddJobForm: () => null },
+      "@/components/CvMatchForm": { CvMatchForm: () => null },
     };
     const home = (loadSource("src/app/page.tsx", common) as typeof import("../../src/app/page")).default;
     const newJob = (loadSource("src/app/jobs/new/page.tsx", common) as typeof import("../../src/app/jobs/new/page")).default;
+    const cvMatch = (loadSource("src/app/cv-match/page.tsx", common) as typeof import("../../src/app/cv-match/page")).default;
     const settings = (loadSource("src/app/settings/page.tsx", common) as typeof import("../../src/app/settings/page")).default;
     const settingsLayout = (loadSource("src/app/settings/layout.tsx", common) as typeof import("../../src/app/settings/layout")).default;
     const categoriesSettings = (loadSource("src/app/settings/categories/page.tsx", common) as typeof import("../../src/app/settings/categories/page")).default;
@@ -180,10 +198,12 @@ describe("Authentication and access control", () => {
       await assert.rejects(assistantSettings(), /redirect:\/login/);
       await assert.rejects(cvSettings(), /redirect:\/login/);
       await assert.rejects(newJob(), /redirect:\/login/);
+      await assert.rejects(cvMatch(), /redirect:\/login/);
       await assert.rejects(history(), /redirect:\/login/);
       assert.equal(proxy(request(invalid, "/settings")), "redirected");
       assert.equal(proxy(request(invalid, "/settings/categories")), "redirected");
       assert.equal(proxy(request(invalid, "/jobs/new")), "redirected");
+      assert.equal(proxy(request(invalid, "/cv-match")), "redirected");
     }
     assert.equal(reads, 0);
     context.setCookie(valid);
