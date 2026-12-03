@@ -5,6 +5,14 @@ allowBuilds:
   unrs-resolver: true
 
 overrides:
+  # TODO: Remove once @prisma/config updates its pinned effect version to >=3.22.1
+  "effect": "^3.22.1"
+  "cross-spawn": "^7.1.0"
   "minimatch@>=7.0.0": ">=11.0.1"
-
-
+  "mysql2": ">=3.23.1"
+  "source-map-js": ">=1.2.2"
+  "lodash": ">=4.17.24"
+  "deepmerge-ts": ">=8.0.0"
+  "undici": ">=7.30.1"
+  "body-parser": ">=2.4.0"
+  "zod": ">=4.6.6"
