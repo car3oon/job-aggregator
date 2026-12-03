@@ -53,22 +53,5 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@prisma/engines",
-      "esbuild",
-      "prisma",
-      "unrs-resolver"
-    ],
-    "overrides": {
-      "mysql2": ">=3.23.1",
-      "source-map-js": ">=1.2.2",
-      "lodash": ">=4.17.24",
-      "deepmerge-ts": ">=8.0.0",
-      "undici": ">=7.30.1",
-      "body-parser": ">=2.4.0",
-      "zod": ">=4.6.6"
-    }
   }
 }
