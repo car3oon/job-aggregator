@@ -140,7 +140,8 @@ export function CategoriesManager({
           </div>
         </div>
         <p id={`${formId}-rules-help`} className="text-xs text-muted-foreground">
-          Separate groups with commas; use + to require every term in a group.
+          Separate groups with commas; use + to require every term in a group. Prefix a term with{" "}
+          <code className="font-mono">title:</code> (in required or excluded keywords) to match only the job title.
         </p>
         <div className="flex justify-end">
           <Button type="submit" disabled={isPending || !name.trim()}>

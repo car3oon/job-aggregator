@@ -61,7 +61,7 @@ export async function updateCategory(id: string, name: string, keywordsStr: stri
         select: { id: true, title: true, description: true },
       });
       const matchingJobs = jobs.filter(job =>
-        matchesCategory(`${job.title} ${job.description ?? ""}`, { keywords, excluded })
+        matchesCategory(`${job.title} ${job.description ?? ""}`, { keywords, excluded }, job.title)
       );
       await tx.category.update({
         where: { id },
@@ -140,10 +140,14 @@ export async function cloneCategory(id: string) {
         });
 
         const matchingJobs = jobs.filter(job =>
-          matchesCategory(`${job.title} ${job.description ?? ""}`, {
-            keywords: original.keywords,
-            excluded: original.excluded,
-          })
+          matchesCategory(
+            `${job.title} ${job.description ?? ""}`,
+            {
+              keywords: original.keywords,
+              excluded: original.excluded,
+            },
+            job.title
+          )
         );
 
         return await tx.category.create({

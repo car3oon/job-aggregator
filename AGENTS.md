@@ -13,7 +13,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Language Constraint:** ALWAYS write code comments, commit messages, console logs, and internal documentation in English. Polish is ONLY permitted in direct chat conversations with the user. Absolutely NO Polish text is allowed inside codebase files.
 - **Package Manager:** Use `pnpm`. Do NOT use `npm` or `yarn`.
 - **UI/Styling:** Use Tailwind CSS and `lucide-react` for icons. Favor minimalist design.
-- **Scraper Engine:** The text matching logic requires comma `,` for OR and plus `+` for AND combinations (e.g. `react + fullstack`).
+- **Scraper Engine:** The text matching logic requires comma `,` for OR and plus `+` for AND combinations (e.g. `react + fullstack`), and supports the `title:` prefix on terms in both required and excluded rules to match only the job title (e.g. `title:react + developer`).
 
 ## Multi-Agent Code Review Workflow (Herdr & Hunk)
 

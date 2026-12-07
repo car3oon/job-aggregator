@@ -91,8 +91,9 @@ export async function parseCvFile(file: File): Promise<ParsedCvResult> {
     );
   }
 
-  // Normalize whitespace and line breaks
+  // Strip null bytes (unsupported by PostgreSQL TEXT) and normalize whitespace
   const normalizedText = rawText
+    .replace(/\0/g, "")
     .replace(/\r\n/g, "\n")
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")

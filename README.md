@@ -6,7 +6,7 @@ A personal tech job offer aggregator, deduplicator, and management dashboard wit
 
 - **Job Sources:** Collects and parses tech job listings from **JustJoinIT**, **Pracuj.pl**, **No Fluff Jobs**, and **Theprotocol.it**.
 - **Smart Grouping & Deduplication:** Merges identical postings across multiple portals (Level A) and groups related title variants from the same employer (Level B).
-- **Rule-Based Categorization:** Automatically categorizes jobs against user-defined keyword rules with strict AND (`+`), OR (`,`), and exclusion filters.
+- **Rule-Based Categorization:** Automatically categorizes jobs against user-defined keyword rules with strict AND (`+`), OR (`,`), exclusion filters, and `title:` prefix scoping (in both required and excluded rules) to match only the job title.
 - **Application Tracking:** Track offer progress with statuses (`INBOX`, `SAVED`, `APPLIED`, `REJECTED`) and timestamps.
 - **AI Assistant:** In-app conversational assistant powered by the **Vercel AI SDK** and **Google Gemini**:
   - Natural language search (e.g. *"Show recent React jobs"*, *"What jobs did I save?"*).

@@ -11,10 +11,10 @@ export interface ScraperPortalGroup {
 }
 
 /**
- * Extracts a unified portal label from a scraper URL or name.
+ * Extracts a unified portal label from a scraper URL.
  * Combines subdomains like `it.pracuj.pl` and `pracuj.pl` under one "Pracuj.pl" portal.
  */
-export function extractPortal(rawUrl: string, name?: string | null): string {
+export function extractPortal(rawUrl: string): string {
   const host = (() => {
     try {
       return new URL(rawUrl).hostname.toLowerCase();
@@ -82,7 +82,7 @@ export function groupScraperUrlsByPortal(urls: ScraperUrl[]): ScraperPortalGroup
   const map = new Map<string, ScraperUrl[]>();
 
   for (const u of urls) {
-    const portal = extractPortal(u.url, u.name);
+    const portal = extractPortal(u.url);
     if (!map.has(portal)) map.set(portal, []);
     map.get(portal)!.push(u);
   }
