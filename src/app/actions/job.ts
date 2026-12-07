@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { verifyAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { updateGroupedJobStatus as updateGroupedJobStatusInDatabase } from "@/lib/grouped-job-status";
+import {
+  setGroupedJobExpired as setGroupedJobExpiredInDatabase,
+  updateGroupedJobStatus as updateGroupedJobStatusInDatabase,
+} from "@/lib/grouped-job-status";
 import type { JobApplicationStatus } from "@/lib/job-grouping";
 import { validateManualJobInput, type ManualJobInput } from "@/lib/manual-job";
 
@@ -44,6 +47,31 @@ export async function updateJobApplicationStatus(
   status: ApplicationStatus
 ) {
   return applyGroupedJobStatus(jobId, status);
+}
+
+export async function setGroupedJobExpired(jobId: string, expired: boolean) {
+  await verifyAuth();
+
+  if (!jobId || typeof expired !== "boolean") {
+    return { error: "Invalid parameters." };
+  }
+
+  try {
+    const result = await setGroupedJobExpiredInDatabase(jobId, expired);
+    if (!result.success) {
+      return { error: result.message ?? "Failed to update expired status." };
+    }
+
+    revalidatePath("/");
+    return {
+      success: true,
+      updatedCount: result.updatedCount,
+      applicationStatus: result.applicationStatus,
+      expiredAt: result.expiredAt ?? null,
+    };
+  } catch {
+    return { error: "Failed to update expired status." };
+  }
 }
 
 export async function addManualJob(input: ManualJobInput) {

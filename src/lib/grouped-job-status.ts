@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import {
+  resolveGroupApplicationState,
   resolveGroupMemberIds,
   type JobApplicationStatus,
 } from "@/lib/job-grouping";
@@ -13,6 +14,7 @@ export type GroupedJobStatusResult =
       company: string | null;
       applicationStatus: JobApplicationStatus;
       appliedAt: Date | null;
+      expiredAt?: Date | null;
     };
 
 export async function updateGroupedJobStatus(
@@ -124,6 +126,129 @@ export async function updateGroupedJobStatus(
       company: target.company,
       applicationStatus: status,
       appliedAt,
+    };
+  });
+}
+
+export async function setGroupedJobExpired(
+  jobId: string,
+  expired: boolean
+): Promise<GroupedJobStatusResult> {
+  if (!jobId) {
+    return { success: false, message: "Missing job ID." };
+  }
+
+  return prisma.$transaction(async (transaction): Promise<GroupedJobStatusResult> => {
+    const target =
+      typeof transaction.job.findUnique === "function"
+        ? await transaction.job.findUnique({
+            where: { id: jobId },
+            select: {
+              id: true,
+              title: true,
+              company: true,
+              source: true,
+              url: true,
+              createdAt: true,
+              applicationStatus: true,
+              appliedAt: true,
+              expiredAt: true,
+            },
+          })
+        : null;
+
+    if (!target) {
+      return {
+        success: false as const,
+        message: "The job offer could not be found.",
+      };
+    }
+
+    let memberIds: string[];
+    let memberRows: Array<{
+      id: string;
+      applicationStatus: JobApplicationStatus;
+      appliedAt: Date | null;
+      createdAt: Date;
+    }>;
+    if (!target.company) {
+      memberIds = [target.id];
+      memberRows = [target];
+    } else {
+      const allJobs = await transaction.job.findMany({
+        select: {
+          id: true,
+          title: true,
+          company: true,
+          source: true,
+          url: true,
+          createdAt: true,
+          applicationStatus: true,
+          appliedAt: true,
+        },
+      });
+      memberIds = resolveGroupMemberIds(allJobs, target);
+      const memberIdSet = new Set(memberIds);
+      memberRows = allJobs.filter((job) => memberIdSet.has(job.id));
+    }
+
+    if (expired) {
+      const expiredAt = new Date();
+      // Resolve the whole group to one consistent status so mixed-status siblings
+      // (e.g. APPLIED + SAVED) never split across Applied and Rejected tabs.
+      const groupState = resolveGroupApplicationState(memberRows);
+      const nextStatus: JobApplicationStatus =
+        groupState.applicationStatus === "APPLIED" ? "APPLIED" : "REJECTED";
+      const nextAppliedAt =
+        nextStatus === "APPLIED" ? (groupState.appliedAt ?? new Date()) : null;
+
+      const updated = await transaction.job.updateMany({
+        where: { id: { in: memberIds } },
+        data: {
+          expiredAt,
+          applicationStatus: nextStatus,
+          appliedAt: nextAppliedAt,
+        },
+      });
+
+      if (updated.count === 0) {
+        return {
+          success: false as const,
+          message: "No job offers were updated.",
+        };
+      }
+
+      return {
+        success: true as const,
+        updatedCount: updated.count,
+        title: target.title,
+        company: target.company,
+        applicationStatus: nextStatus,
+        appliedAt: nextAppliedAt,
+        expiredAt,
+      };
+    }
+
+    const restored = await transaction.job.updateMany({
+      where: { id: { in: memberIds } },
+      data: { expiredAt: null },
+    });
+
+    if (restored.count === 0) {
+      return {
+        success: false as const,
+        message: "No job offers were updated.",
+      };
+    }
+
+    return {
+      success: true as const,
+      updatedCount: restored.count,
+      title: target.title,
+      company: target.company,
+      applicationStatus: target.applicationStatus,
+      appliedAt: target.appliedAt,
+      expiredAt: null,
     };
   });
 }

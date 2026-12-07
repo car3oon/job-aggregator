@@ -9,7 +9,10 @@ const { createElement } = require("react") as typeof import("react");
 const { renderToStaticMarkup } = require("react-dom/server") as typeof import("react-dom/server");
 const { load } = require("cheerio") as typeof import("cheerio");
 
-const mockJobActions = { updateGroupedJobStatus: async () => ({ success: true }) };
+const mockJobActions = {
+  updateGroupedJobStatus: async () => ({ success: true }),
+  setGroupedJobExpired: async () => ({ success: true }),
+};
 const mockAnalysisActions = {
   analyzeJob: async () => ({ ok: false, error: "mock" }),
 };
@@ -350,5 +353,74 @@ test("job cards display gap feedback and missing skill badges when no CV matches
   const missingBadge = $("[title='Missing in your CVs']");
   assert.equal(missingBadge.length, 1);
   assert.match(missingBadge.text(), /German language/);
+});
+
+test("JobCard renders Expired action for active offers and Expired badge + Restore button for expired offers", () => {
+  const { JobCard } = loadSource<{
+    JobCard: (props: {
+      job: GroupedJob;
+      now: number;
+      currentComparedCvHash: string | null;
+      currentDescriptionHash: string | null;
+    }) => ReturnType<typeof createElement>;
+  }>("src/components/JobCard.tsx", { ...baseModules });
+
+  const now = Date.parse("2026-10-23T12:00:00Z");
+  const createdAt = new Date("2026-10-22T12:00:00Z");
+
+  const activeHtml = renderToStaticMarkup(
+    createElement(JobCard, {
+      job: {
+        id: "active-job",
+        title: "Frontend Developer",
+        company: "Acme",
+        url: "https://example.test/active",
+        createdAt,
+        updatedAt: createdAt,
+        categories: [],
+        workPreferences: [],
+        sources: [],
+        relatedVariants: [],
+        applicationStatus: "SAVED",
+        appliedAt: null,
+        expiredAt: null,
+        ...baseJob,
+      },
+      now,
+      currentComparedCvHash: null,
+      currentDescriptionHash: null,
+    })
+  );
+  const $active = load(activeHtml);
+  assert.equal($active("button[title='Mark offer as expired']").length, 1);
+  assert.equal($active("button[title='Restore expired offer']").length, 0);
+
+  const expiredHtml = renderToStaticMarkup(
+    createElement(JobCard, {
+      job: {
+        id: "expired-job",
+        title: "Frontend Developer",
+        company: "Acme",
+        url: "https://example.test/expired",
+        createdAt,
+        updatedAt: createdAt,
+        categories: [],
+        workPreferences: [],
+        sources: [],
+        relatedVariants: [],
+        applicationStatus: "REJECTED",
+        appliedAt: null,
+        expiredAt: new Date("2026-10-23T10:00:00Z"),
+        ...baseJob,
+      },
+      now,
+      currentComparedCvHash: null,
+      currentDescriptionHash: null,
+    })
+  );
+  const $expired = load(expiredHtml);
+  assert.match($expired.root().text(), /Expired/);
+  assert.equal($expired("button[title='Restore expired offer']").length, 1);
+  assert.equal($expired("button[title='Mark offer as expired']").length, 0);
 });
 
