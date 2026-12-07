@@ -13,7 +13,13 @@ export function DashboardSkeleton() {
         ))}
       </aside>
       <div className="lg:col-span-3 space-y-6">
-        <div className="h-9 w-2/3 bg-muted rounded-md animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+        <div className="space-y-4 animate-pulse motion-reduce:animate-none" aria-hidden="true">
+          <div className="h-9 w-2/3 bg-muted rounded-md" />
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="h-10 w-80 max-w-full bg-muted/60 rounded-xl" />
+            <div className="h-9 w-full sm:w-64 md:w-72 bg-muted/60 rounded-md shrink-0" />
+          </div>
+        </div>
         <JobListSkeleton />
       </div>
     </div>

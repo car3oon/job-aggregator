@@ -52,6 +52,8 @@ function fixture() {
     "react/jsx-runtime": { jsx, jsxs: jsx }, "next/link": () => {}, "lucide-react": {},
     "@/components/ui/button": {}, "@/components/RunScraperButton": {},
     "@/components/DashboardSkeleton": { DashboardSkeleton: () => null, JobListSkeleton: () => null },
+    "@/components/DashboardSearch": { DashboardSearch: () => null },
+    "@/lib/dashboard-search": loadSource("src/lib/dashboard-search.ts", {}),
     "@/components/JobCard": { JobCard: () => null },
     "@/lib/job-grouping": { groupJobs: (items: unknown[]) => items },
     "@/lib/scraper-grouping": { groupScraperUrlsByPortal: () => [] },

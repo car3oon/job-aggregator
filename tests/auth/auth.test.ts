@@ -151,6 +151,8 @@ describe("Authentication and access control", () => {
       "next/navigation": { redirect: (url: string) => { throw new Error(`redirect:${url}`); } },
       "@/components/ui/button": {}, "@/components/RunScraperButton": {}, "@/lib/utils": {},
       "@/components/DashboardSkeleton": {},
+      "@/components/DashboardSearch": { DashboardSearch: () => null },
+      "@/lib/dashboard-search": loadSource("src/lib/dashboard-search.ts", {}),
       "@/components/SettingsTabs": {},
       "@/components/SettingsNav": {},
       "@/components/CategoriesManager": {}, "@/components/ScraperUrlsManager": {},

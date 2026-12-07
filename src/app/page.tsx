@@ -17,6 +17,8 @@ import { groupScraperUrlsByPortal, extractQueryLabel } from "@/lib/scraper-group
 import { RunScraperButton } from "@/components/RunScraperButton";
 import { Suspense } from "react";
 import { DashboardSkeleton, JobListSkeleton } from "@/components/DashboardSkeleton";
+import { DashboardSearch } from "@/components/DashboardSearch";
+import { buildDashboardUrl, buildJobSearchWhere, normalizeSearchQuery } from "@/lib/dashboard-search";
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
 import { groupJobs } from "@/lib/job-grouping";
@@ -70,27 +72,11 @@ type JobWithRelations = Job & {
 
 const ITEMS_PER_PAGE = 20;
 
-function buildDashboardUrl({
-  category,
-  status,
-  page,
-}: {
-  category?: string;
-  status?: string;
-  page?: number;
-}) {
-  const parts: string[] = [];
-  if (category) parts.push(`category=${encodeURIComponent(category)}`);
-  if (status && status !== "inbox") parts.push(`status=${encodeURIComponent(status)}`);
-  if (page && page > 1) parts.push(`page=${page}`);
-  return parts.length > 0 ? `/?${parts.join("&")}` : "/";
-}
-
 // In the latest Next.js App Router, searchParams are read asynchronously
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; status?: string; page?: string }>;
+  searchParams: Promise<{ category?: string; status?: string; page?: string; q?: string }>;
 }) {
   const isLoggedIn = await isAuthenticated();
 
@@ -129,6 +115,7 @@ export default async function Home({
     ? (rawStatus as (typeof validStatuses)[number])
     : "inbox";
   const currentPage = Math.max(1, parseInt(params.page || "1", 10) || 1);
+  const currentQuery = normalizeSearchQuery(params.q);
 
   const categoryPart = currentCategorySlug ? `category:${currentCategorySlug}` : "all";
   const suspenseKey = `${categoryPart}:status:${currentStatus}:page:${currentPage}`;
@@ -139,6 +126,7 @@ export default async function Home({
         currentCategorySlug={currentCategorySlug}
         currentStatus={currentStatus}
         currentPage={currentPage}
+        currentQuery={currentQuery}
       />
     </Suspense>
   );
@@ -148,10 +136,12 @@ async function Dashboard({
   currentCategorySlug,
   currentStatus,
   currentPage,
+  currentQuery,
 }: {
   currentCategorySlug?: string;
   currentStatus: string;
   currentPage: number;
+  currentQuery: string;
 }) {
   const [categories, workPreferences, scraperUrls, cvVersions] = await Promise.all([
     prisma.category.findMany({
@@ -184,15 +174,20 @@ async function Dashboard({
     ? categories.find((c) => c.slug === currentCategorySlug)
     : null;
 
-  // Build Prisma where clause based on status filter and category
+  // Build Prisma where clause based on status filter, category, and search query
   const jobWhere: {
     expiredAt?: null;
     applicationStatus?: ApplicationStatus;
     categories?: { some: { id: string } };
+    OR?: ReturnType<typeof buildJobSearchWhere>;
   } = {};
 
   if (activeCategory) {
     jobWhere.categories = { some: { id: activeCategory.id } };
+  }
+
+  if (currentQuery) {
+    jobWhere.OR = buildJobSearchWhere(currentQuery);
   }
 
   if (currentStatus === "saved") {
@@ -291,6 +286,7 @@ async function Dashboard({
                     href={buildDashboardUrl({
                       category: cat.slug,
                       status: currentStatus,
+                      q: currentQuery,
                     })}
                     className={`flex flex-col gap-1 px-3 py-2.5 rounded-md transition-colors border shadow-sm ${
                       isActive 
@@ -413,7 +409,7 @@ async function Dashboard({
               {activeCategory ? `Job Board: ${activeCategory.name}` : "Job Board: All"}
             </h1>
             {activeCategory && (
-              <Link href={buildDashboardUrl({ status: currentStatus })}>
+              <Link href={buildDashboardUrl({ status: currentStatus, q: currentQuery })}>
                 <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
                   <XCircle className="h-4 w-4 mr-2" />
                   Clear filter
@@ -422,38 +418,48 @@ async function Dashboard({
             )}
           </div>
 
-          {/* Status Filter Tabs */}
-          <div className="flex items-center gap-1 p-1 bg-muted/60 border rounded-xl w-fit">
-            {statusTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = currentStatus === tab.id;
-              return (
-                <Link
-                  key={tab.id}
-                  href={buildDashboardUrl({
-                    category: currentCategorySlug,
-                    status: tab.id,
-                  })}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all ${
-                    isActive
-                      ? "bg-card text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground hover:bg-card/40"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{tab.label}</span>
-                </Link>
-              );
-            })}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            {/* Status Filter Tabs */}
+            <div className="flex items-center gap-1 p-1 bg-muted/60 border rounded-xl w-fit overflow-x-auto max-w-full">
+              {statusTabs.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = currentStatus === tab.id;
+                return (
+                  <Link
+                    key={tab.id}
+                    href={buildDashboardUrl({
+                      category: currentCategorySlug,
+                      status: tab.id,
+                      q: currentQuery,
+                    })}
+                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all ${
+                      isActive
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground hover:bg-card/40"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{tab.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+
+            <DashboardSearch
+              initialQuery={currentQuery}
+              currentCategory={currentCategorySlug}
+              currentStatus={currentStatus}
+            />
           </div>
         </div>
 
-        <Suspense key={`${currentCategorySlug || "all"}:${currentStatus}:${currentPage}`} fallback={<JobListSkeleton />}>
+        <Suspense key={`${currentCategorySlug || "all"}:${currentStatus}:${currentQuery}:${currentPage}`} fallback={<JobListSkeleton />}>
           <JobList
             jobsPromise={jobsPromise}
             currentPage={currentPage}
             currentCategorySlug={currentCategorySlug}
             currentStatus={currentStatus}
+            currentQuery={currentQuery}
             currentComparedCvHash={currentComparedCvHash}
             currentWorkPreferencesHash={currentWorkPreferencesHash}
           />
@@ -468,6 +474,7 @@ async function JobList({
   currentPage,
   currentCategorySlug,
   currentStatus,
+  currentQuery,
   currentComparedCvHash,
   currentWorkPreferencesHash,
 }: {
@@ -475,6 +482,7 @@ async function JobList({
   currentPage: number;
   currentCategorySlug?: string;
   currentStatus: string;
+  currentQuery: string;
   currentComparedCvHash: string | null;
   currentWorkPreferencesHash: string | null;
 }) {
@@ -500,6 +508,20 @@ async function JobList({
   const now = Date.now();
 
   if (groupedJobs.length === 0) {
+    if (currentQuery) {
+      return (
+        <div className="bg-card border rounded-xl p-12 text-center shadow-sm">
+          <h3 className="text-xl font-semibold mb-2">No matching jobs found</h3>
+          <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+            No offers matched &quot;{currentQuery}&quot; in this view. Try another keyword or clear your search.
+          </p>
+          <Link href={buildDashboardUrl({ category: currentCategorySlug, status: currentStatus })}>
+            <Button variant="outline">Clear search</Button>
+          </Link>
+        </div>
+      );
+    }
+
     if (currentStatus === "saved") {
       return (
         <div className="bg-card border rounded-xl p-12 text-center shadow-sm">
@@ -591,6 +613,7 @@ async function JobList({
             category: currentCategorySlug,
             status: currentStatus,
             page: targetPage,
+            q: currentQuery,
           })
         }
       />
