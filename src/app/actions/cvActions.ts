@@ -59,7 +59,8 @@ export async function uploadCvVersion(formData: FormData) {
     const { extractedText, contentHash } = await parseCvFile(file);
 
     const uploaded = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${CV_VERSION_UPLOAD_LOCK_ID})`;
+      // Cast void return to text so @prisma/adapter-pg can deserialize the result.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${CV_VERSION_UPLOAD_LOCK_ID})::text`;
 
       const currentCount = await tx.cvVersion.count();
       if (currentCount >= MAX_CV_VERSIONS) {
@@ -85,11 +86,13 @@ export async function uploadCvVersion(formData: FormData) {
     }
 
     revalidatePath("/settings");
+    revalidatePath("/settings/cv-library");
     return { ok: true };
   } catch (error) {
     if (error instanceof CvParseError) {
       return { ok: false, error: error.message };
     }
+    console.error("Failed to upload CV:", error);
     return { ok: false, error: "Failed to upload CV. Please try again." };
   }
 }
@@ -131,11 +134,13 @@ export async function replaceCvVersion(id: string, formData: FormData) {
     });
 
     revalidatePath("/settings");
+    revalidatePath("/settings/cv-library");
     return { ok: true };
   } catch (error) {
     if (error instanceof CvParseError) {
       return { ok: false, error: error.message };
     }
+    console.error("Failed to replace CV file:", error);
     return { ok: false, error: "Failed to replace CV file." };
   }
 }

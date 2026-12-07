@@ -41,6 +41,51 @@ describe("Category filtering and saved offers", () => {
     assert.equal(engine.matchesCategory("React Developer", { keywords: ["react"], excluded: ["", " + ", "react + "] }), true);
   });
 
+  test("title: prefix matches only against the job title", () => {
+    const category = {
+      keywords: ["title:react + developer", "title:react + frontend"],
+      excluded: ["junior"],
+    };
+    assert.equal(
+      engine.matchesCategory(
+        "Senior Angular Developer with AI Nice to have: React experience",
+        category,
+        "Senior Angular Developer with AI"
+      ),
+      false
+    );
+    assert.equal(
+      engine.matchesCategory(
+        "Frontend Developer - Angular / React / Vue Build modern UI",
+        category,
+        "Frontend Developer - Angular / React / Vue"
+      ),
+      true
+    );
+    assert.equal(
+      engine.matchesCategory(
+        "Senior Angular Developer with AI",
+        { keywords: ["developer"], excluded: ["title:angular"] },
+        "Senior Angular Developer with AI"
+      ),
+      false
+    );
+    assert.equal(
+      engine.matchesCategory(
+        "Senior React Developer with Angular experience",
+        { keywords: ["title:angular"], excluded: [] }
+      ),
+      false
+    );
+    assert.equal(
+      engine.matchesCategory(
+        "Senior React Developer with Angular experience",
+        { keywords: ["react"], excluded: ["title:angular"] }
+      ),
+      true
+    );
+  });
+
   test("editing filters removes stale links and includes existing offers that now match", async () => {
     const jobs = [
       { id: "junior-title", title: "Junior Creative Developer", description: "React Frontend" },

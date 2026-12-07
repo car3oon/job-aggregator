@@ -14,12 +14,24 @@ export function isWholeWordMatch(content: string, word: string) {
   return regex.test(content);
 }
 
-export function matchesCategory(content: string, category: Pick<Category, "keywords" | "excluded">) {
+export function matchesCategory(
+  content: string,
+  category: Pick<Category, "keywords" | "excluded">,
+  title?: string
+) {
+  const titleText = title?.toLowerCase();
+  const matchesTerm = (term: string) => {
+    const trimmed = term.trim();
+    if (!trimmed) return false;
+    if (trimmed.toLowerCase().startsWith("title:")) {
+      if (titleText === undefined) return false;
+      const titleWord = trimmed.slice("title:".length).trim();
+      return titleWord.length > 0 && isWholeWordMatch(titleText, titleWord);
+    }
+    return isWholeWordMatch(content, trimmed);
+  };
   // Both inclusion and exclusion groups use '+' for AND; array entries are OR alternatives.
-  const matchesGroup = (group: string) => group.split("+").every(term => {
-    const word = term.trim();
-    return word.length > 0 && isWholeWordMatch(content, word);
-  });
+  const matchesGroup = (group: string) => group.split("+").every(matchesTerm);
   if (category.excluded.some(matchesGroup)) return false;
   return category.keywords.some(matchesGroup);
 }
@@ -37,7 +49,7 @@ export function processJob(
 
   // 1. Process Categories
   for (const cat of categories) {
-    if (matchesCategory(contentToSearch, cat)) matchedCategories.push(cat.name);
+    if (matchesCategory(contentToSearch, cat, job.title)) matchedCategories.push(cat.name);
   }
 
   // 2. Process Work Preferences (Location / Remote)
