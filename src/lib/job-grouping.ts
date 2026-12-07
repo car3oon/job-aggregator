@@ -62,6 +62,7 @@ export interface MinimalJob {
   workPreferences?: { id: string; name: string }[];
   applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
   appliedAt?: Date | null;
+  expiredAt?: Date | null;
   analysis?: JobAnalysisSummary | null;
   interviewPrep?: InterviewPrepSummary | null;
 }
@@ -79,6 +80,7 @@ export interface GroupedJob {
   relatedVariants: RelatedJobVariant[];
   applicationStatus: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
   appliedAt: Date | null;
+  expiredAt?: Date | null;
   /** True when the primary job or a sibling has a non-empty stored description. */
   hasDescription: boolean;
   /** ID of the Job row that owns the description for this group. */
@@ -370,6 +372,9 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
       relatedVariants: [],
       applicationStatus,
       appliedAt,
+      expiredAt: items.every((item) => Boolean(item.expiredAt))
+        ? new Date(primary.expiredAt!)
+        : null,
       hasDescription: Boolean(
         descriptionSource.description && descriptionSource.description.trim().length > 0,
       ),

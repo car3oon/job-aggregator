@@ -192,6 +192,7 @@ async function Dashboard({
 
   if (currentStatus === "saved") {
     jobWhere.applicationStatus = "SAVED";
+    jobWhere.expiredAt = null;
   } else if (currentStatus === "applied") {
     jobWhere.applicationStatus = "APPLIED";
   } else if (currentStatus === "rejected") {

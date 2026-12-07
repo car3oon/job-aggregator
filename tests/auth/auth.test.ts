@@ -93,6 +93,7 @@ describe("Authentication and access control", () => {
       "@/lib/auth": context.auth,
       "@/lib/grouped-job-status": {
         updateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
+        setGroupedJobExpired: async () => ({ success: true, updatedCount: 1 }),
       },
       "@/lib/manual-job": { validateManualJobInput: () => ({ ok: false, error: "invalid" }) },
       "@/lib/job-source": { MAX_JOB_DESCRIPTION_LENGTH: 100_000 },
@@ -118,6 +119,7 @@ describe("Authentication and access control", () => {
       scraper: { triggerScraperAction: [] },
       job: {
         updateJobApplicationStatus: ["id", "APPLIED"],
+        setGroupedJobExpired: ["id", true],
         addManualJob: [{ title: "Dev", url: "https://linkedin.com/jobs/1", description: "Desc", categoryIds: [], workPreferenceIds: [] }],
       },
       cvMatchActions: {
@@ -142,6 +144,7 @@ describe("Authentication and access control", () => {
       "@/lib/auth": context.auth,
       "@/lib/grouped-job-status": {
         updateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
+        setGroupedJobExpired: async () => ({ success: true, updatedCount: 1 }),
       },
       "@/lib/prisma": { prisma: {
         category: { findMany }, workPreference: { findMany }, scraperUrl: { findMany }, cvVersion: { findMany }, job: { findMany }, scrapeHistory: { findMany },
