@@ -34,6 +34,7 @@ function renderNav(pathname: string) {
       Globe: () => react.createElement("svg", { "data-icon": "globe" }),
       Sparkles: () => react.createElement("svg", { "data-icon": "sparkles" }),
       FileText: () => react.createElement("svg", { "data-icon": "file-text" }),
+      Trash2: () => react.createElement("svg", { "data-icon": "trash-2" }),
     },
     "@/lib/utils": require("../../src/lib/utils.ts"),
     "react/jsx-runtime": require("react/jsx-runtime"),
@@ -45,10 +46,10 @@ function renderNav(pathname: string) {
 }
 
 describe("SettingsNav component", () => {
-  test("renders all 5 settings navigation items in order", () => {
+  test("renders all 6 settings navigation items in order", () => {
     const { $, navItems } = renderNav("/settings/categories");
     const links = $("nav[aria-label='Settings navigation'] a");
-    assert.equal(links.length, 5);
+    assert.equal(links.length, 6);
 
     navItems.forEach((item, index) => {
       const link = links.eq(index);

@@ -109,6 +109,13 @@ describe("Authentication and access control", () => {
       zod: { z },
       "@/lib/prisma": { prisma },
       "next/cache": { revalidatePath: failBoundary },
+      "@/lib/job-cleanup": {
+        validateCleanupRules: () => ({ ok: true, data: [] }),
+        getDefaultCleanupRules: () => [],
+        getCleanupPreview: failBoundary,
+        getCleanupCountMatrix: failBoundary,
+        cleanupOldJobs: failBoundary,
+      },
       "@/scripts/scraper/engine": {},
     };
     const cases: Record<string, Record<string, unknown[]>> = {
@@ -119,6 +126,10 @@ describe("Authentication and access control", () => {
       job: {
         updateJobApplicationStatus: ["id", "APPLIED"],
         addManualJob: [{ title: "Dev", url: "https://linkedin.com/jobs/1", description: "Desc", categoryIds: [], workPreferenceIds: [] }],
+      },
+      cleanup: {
+        getJobCleanupPreview: [[{ status: "EXPIRED", olderThanDays: 14 }]],
+        runJobCleanup: [[{ status: "EXPIRED", olderThanDays: 14 }]],
       },
       cvMatchActions: {
         matchCvToJobText: ["React developer role"],

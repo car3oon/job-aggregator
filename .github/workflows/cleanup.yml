@@ -1,0 +1,48 @@
+name: Weekly Job Cleanup
+
+on:
+  # Runs every Sunday at 03:17 UTC from the default branch.
+  schedule:
+    - cron: '17 3 * * 0'
+
+  workflow_dispatch:
+    inputs:
+      expired_days:
+        description: 'Delete EXPIRED offers older than N days'
+        required: false
+        default: '14'
+      rejected_days:
+        description: 'Delete REJECTED offers older than N days'
+        required: false
+        default: '30'
+
+jobs:
+  cleanup:
+    name: Clean Up Old Jobs
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v7
+
+      - name: 📦 Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'pnpm'
+
+      - name: 📦 Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 🗄️ Generate Prisma Client
+        run: pnpm exec prisma generate
+
+      - name: 🧹 Run Database Cleanup
+        env:
+          PRISMA_DATABASE_URL: ${{ secrets.PRISMA_DATABASE_URL }}
+          CLEANUP_EXPIRED_DAYS: ${{ github.event.inputs.expired_days || '14' }}
+          CLEANUP_REJECTED_DAYS: ${{ github.event.inputs.rejected_days || '30' }}
+        run: pnpm exec tsx src/scripts/cleanup.ts
