@@ -37,6 +37,7 @@ export async function updateGroupedJobStatus(
 
   const appliedAt = status === "APPLIED" ? new Date() : null;
   const expiredAt = status === "EXPIRED" ? new Date() : null;
+  const rejectedAt = status === "REJECTED" ? new Date() : null;
 
   return prisma.$transaction(async (transaction): Promise<GroupedJobStatusResult> => {
     if (typeof transaction.job.findUnique === "function") {
@@ -74,6 +75,7 @@ export async function updateGroupedJobStatus(
             applicationStatus: effectiveStatus,
             appliedAt: effectiveAppliedAt,
             expiredAt,
+            rejectedAt,
           },
         });
 
@@ -136,6 +138,7 @@ export async function updateGroupedJobStatus(
         applicationStatus: effectiveStatus,
         appliedAt: effectiveAppliedAt,
         expiredAt,
+        rejectedAt,
       },
     });
 

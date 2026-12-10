@@ -22,6 +22,7 @@ model Job {
   interviewPrep     InterviewPrep?
   applicationStatus ApplicationStatus @default(INBOX)
   appliedAt         DateTime?
+  rejectedAt        DateTime?
 
   scraperUrlId String?
   scraperUrl   ScraperUrl? @relation(fields: [scraperUrlId], references: [id], onDelete: SetNull)

@@ -3,7 +3,7 @@
 import type { ComponentType } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Hash, MapPin, Globe, Sparkles, FileText } from "lucide-react";
+import { Hash, MapPin, Globe, Sparkles, FileText, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface SettingsNavItem {
@@ -39,6 +39,11 @@ export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     href: "/settings/cv-library",
     label: "CV Library",
     icon: FileText,
+  },
+  {
+    href: "/settings/cleanup",
+    label: "Cleanup",
+    icon: Trash2,
   },
 ] as const;
 

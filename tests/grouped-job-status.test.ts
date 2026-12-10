@@ -43,7 +43,7 @@ test("updates every exact-group row atomically with shared appliedAt and expired
   ];
   const calls: Array<{
     ids: string[];
-    data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null };
+    data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null; rejectedAt: Date | null };
   }> = [];
   let transactionCount = 0;
   const transaction = {
@@ -54,7 +54,7 @@ test("updates every exact-group row atomically with shared appliedAt and expired
         data,
       }: {
         where: { id: { in: string[] } };
-        data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null };
+        data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null; rejectedAt: Date | null };
       }) => {
         calls.push({ ids: where.id.in, data });
         return { count: where.id.in.length };
@@ -98,12 +98,16 @@ test("updates every exact-group row atomically with shared appliedAt and expired
     calls.map((call) => call.data.applicationStatus),
     ["REJECTED", "EXPIRED", "APPLIED", "SAVED", "INBOX"]
   );
+  assert.ok(calls[0].data.rejectedAt instanceof Date);
   assert.ok(calls[1].data.expiredAt instanceof Date);
   assert.equal(calls[1].data.appliedAt, null);
+  assert.equal(calls[1].data.rejectedAt, null);
   assert.ok(calls[2].data.appliedAt instanceof Date);
   assert.equal(calls[2].data.expiredAt, null);
+  assert.equal(calls[2].data.rejectedAt, null);
   assert.equal(calls[0].data.expiredAt, null);
   assert.equal(calls[3].data.expiredAt, null);
+  assert.equal(calls[3].data.rejectedAt, null);
   assert.equal(calls[4].data.expiredAt, null);
 });
 
@@ -142,7 +146,7 @@ test("expiring a group with an APPLIED row preserves APPLIED status and appliedA
         data,
       }: {
         where: { id: { in: string[] } };
-        data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null };
+        data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null; rejectedAt: Date | null };
       }) => {
         lastData = data;
         return { count: where.id.in.length };
