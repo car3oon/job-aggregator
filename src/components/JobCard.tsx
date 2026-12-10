@@ -551,18 +551,14 @@ export function JobCard({
 
   // AI analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisPanelOpen, setAnalysisPanelOpen] = useState(
-    job.analysis !== null,
-  );
+  const [analysisPanelOpen, setAnalysisPanelOpen] = useState(false);
   const [currentAnalysis, setCurrentAnalysis] =
     useState<JobAnalysisSummary | null>(job.analysis);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
   // Interview prep state
   const [isPrepping, setIsPrepping] = useState(false);
-  const [prepPanelOpen, setPrepPanelOpen] = useState(
-    job.interviewPrep !== null,
-  );
+  const [prepPanelOpen, setPrepPanelOpen] = useState(false);
   const [currentPrep, setCurrentPrep] =
     useState<InterviewPrepSummary | null>(job.interviewPrep);
   const [prepError, setPrepError] = useState<string | null>(null);
