@@ -12,6 +12,7 @@ import {
   Send,
   Layers,
   Bookmark,
+  CalendarOff,
 } from "lucide-react";
 import { groupScraperUrlsByPortal, extractQueryLabel } from "@/lib/scraper-grouping";
 import { RunScraperButton } from "@/components/RunScraperButton";
@@ -110,7 +111,7 @@ export default async function Home({
   const params = await searchParams;
   const currentCategorySlug = params.category;
   const rawStatus = (params.status || "inbox").toLowerCase();
-  const validStatuses = ["inbox", "saved", "applied", "rejected", "all"] as const;
+  const validStatuses = ["inbox", "saved", "applied", "rejected", "expired", "all"] as const;
   const currentStatus = validStatuses.includes(rawStatus as (typeof validStatuses)[number])
     ? (rawStatus as (typeof validStatuses)[number])
     : "inbox";
@@ -197,6 +198,8 @@ async function Dashboard({
     jobWhere.applicationStatus = "APPLIED";
   } else if (currentStatus === "rejected") {
     jobWhere.applicationStatus = "REJECTED";
+  } else if (currentStatus === "expired") {
+    jobWhere.applicationStatus = "EXPIRED";
   } else if (currentStatus === "all") {
     jobWhere.expiredAt = null;
   } else {
@@ -258,6 +261,7 @@ async function Dashboard({
     { id: "saved", label: "Saved", icon: Bookmark },
     { id: "applied", label: "Applied", icon: Send },
     { id: "rejected", label: "Rejected", icon: XCircle },
+    { id: "expired", label: "Expired", icon: CalendarOff },
     { id: "all", label: "All", icon: Layers },
   ] as const;
 
@@ -557,6 +561,20 @@ async function JobList({
           <h3 className="text-xl font-semibold mb-2">No rejected jobs</h3>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
             Offers you dismiss will be moved here so they don&apos;t clutter your Inbox.
+          </p>
+          <Link href={buildDashboardUrl({ category: currentCategorySlug, status: "inbox" })}>
+            <Button variant="outline">Browse Inbox</Button>
+          </Link>
+        </div>
+      );
+    }
+
+    if (currentStatus === "expired") {
+      return (
+        <div className="bg-card border rounded-xl p-12 text-center shadow-sm">
+          <h3 className="text-xl font-semibold mb-2">No expired jobs</h3>
+          <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+            Offers marked as expired will be moved here so they don&apos;t clutter your active lists.
           </p>
           <Link href={buildDashboardUrl({ category: currentCategorySlug, status: "inbox" })}>
             <Button variant="outline">Browse Inbox</Button>

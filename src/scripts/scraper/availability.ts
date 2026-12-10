@@ -1,14 +1,30 @@
+import type { JobApplicationStatus } from "../../lib/job-grouping";
 import type { ScraperAdapter } from "./types";
 
-type SavedJob = { id: string; url: string; updatedAt: Date; expiredAt: Date | null };
+type SavedJob = {
+  id: string;
+  url: string;
+  updatedAt: Date;
+  expiredAt: Date | null;
+  applicationStatus?: JobApplicationStatus;
+};
 type JobStore = {
   findMany(args: {
     where: { source: string; scraperUrlId: { not: null } };
-    select: { id: true; url: true; updatedAt: true; expiredAt: true };
+    select: {
+      id: true;
+      url: true;
+      updatedAt: true;
+      expiredAt: true;
+      applicationStatus: true;
+    };
   }): Promise<SavedJob[]>;
   updateMany(args: {
     where: { id: string; url: string; updatedAt: Date };
-    data: { expiredAt: Date | null };
+    data: {
+      expiredAt: Date | null;
+      applicationStatus?: JobApplicationStatus;
+    };
   }): Promise<{ count: number }>;
 };
 
@@ -18,7 +34,13 @@ export async function refreshJobAvailability(adapter: ScraperAdapter, store: Job
   if (!getStatus) return result;
   const savedJobs = await store.findMany({
     where: { source: adapter.sourceName, scraperUrlId: { not: null } },
-    select: { id: true, url: true, updatedAt: true, expiredAt: true },
+    select: {
+      id: true,
+      url: true,
+      updatedAt: true,
+      expiredAt: true,
+      applicationStatus: true,
+    },
   });
 
   // Include saved variants outside listing limits, with at most three portal requests at once.
@@ -36,10 +58,19 @@ export async function refreshJobAvailability(adapter: ScraperAdapter, store: Job
       if (status === "unknown") { result.unknown++; continue; }
       const expired = status === "expired";
       if (expired === (job.expiredAt !== null)) continue;
+      // Preserve APPLIED history when a portal listing closes; otherwise sync EXPIRED status.
+      const data: { expiredAt: Date | null; applicationStatus?: JobApplicationStatus } = {
+        expiredAt: expired ? new Date() : null,
+      };
+      if (expired && job.applicationStatus !== "APPLIED") {
+        data.applicationStatus = "EXPIRED";
+      } else if (!expired && job.applicationStatus === "EXPIRED") {
+        data.applicationStatus = "INBOX";
+      }
       // Preserve every record and avoid overwriting concurrent scraper updates.
       const updated = await store.updateMany({
         where: { id: job.id, url: job.url, updatedAt: job.updatedAt },
-        data: { expiredAt: expired ? new Date() : null },
+        data,
       });
       if (expired) result.expired += updated.count;
       else result.restored += updated.count;

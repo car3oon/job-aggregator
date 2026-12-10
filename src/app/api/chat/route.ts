@@ -73,8 +73,8 @@ export async function POST(req: Request) {
     model: google(modelName),
     system: `You are an AI Assistant for Job Aggregator, an application that collects, deduplicates, and filters tech job listings.
 You help the user:
-1. Search and inspect job offers (by technology, keyword, seniority, company, or status like INBOX, SAVED, APPLIED, REJECTED).
-2. Update application statuses (e.g. marking offers as APPLIED when they sent a CV, SAVED to apply later, or REJECTED).
+1. Search and inspect job offers (by technology, keyword, seniority, company, or status like INBOX, SAVED, APPLIED, REJECTED, EXPIRED).
+2. Update application statuses (e.g. marking offers as APPLIED when they sent a CV, SAVED to apply later, REJECTED, or EXPIRED when an offer is no longer active).
 3. Check platform statistics (how many jobs are in inbox, how many saved or applied, when was the last scraper run).
 4. Trigger the scraper to fetch new job offers on demand.
 
@@ -92,7 +92,7 @@ Tool usage guidelines:
         description: "Fetch and filter job offers from the database based on query, technology, category, or application status.",
         inputSchema: z.object({
           query: z.string().optional().describe("Keywords to match in title, company, or tech stack (e.g. 'React', 'Vue', 'AWS', 'Upvanta')"),
-          status: z.enum(["INBOX", "SAVED", "APPLIED", "REJECTED", "ALL"]).optional().describe("Application status filter. Defaults to INBOX (active unhandled offers)."),
+          status: z.enum(["INBOX", "SAVED", "APPLIED", "REJECTED", "EXPIRED", "ALL"]).optional().describe("Application status filter. Defaults to INBOX (active unhandled offers)."),
           categorySlug: z.string().optional().describe("Category slug if filtering by a specific category (e.g. 'frontend', 'fullstack')."),
           limit: z.number().min(1).max(20).optional().describe("Number of offers to return (default 5, max 20)."),
         }),
@@ -102,11 +102,11 @@ Tool usage guidelines:
       }),
 
       updateJobStatus: tool({
-        description: "Update the application status of a job offer (INBOX, SAVED, APPLIED, REJECTED).",
+        description: "Update the application status of a job offer (INBOX, SAVED, APPLIED, REJECTED, EXPIRED).",
         inputSchema: z.object({
           jobId: z.string().optional().describe("Unique job ID if known."),
           searchQuery: z.string().optional().describe("Company name or job title to find the offer if ID is unknown."),
-          status: z.enum(["INBOX", "SAVED", "APPLIED", "REJECTED"]).describe("New status to set."),
+          status: z.enum(["INBOX", "SAVED", "APPLIED", "REJECTED", "EXPIRED"]).describe("New status to set."),
         }),
         execute: async (args) => {
           return await updateJobStatusForAssistant(args);
@@ -114,7 +114,7 @@ Tool usage guidelines:
       }),
 
       getDashboardStats: tool({
-        description: "Retrieve dashboard counts (inbox, saved, applied, rejected) and details of the latest scraper run.",
+        description: "Retrieve dashboard counts (inbox, saved, applied, rejected, expired) and details of the latest scraper run.",
         inputSchema: z.object({}),
         execute: async () => {
           return await getDashboardStatsForAssistant();

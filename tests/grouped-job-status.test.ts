@@ -3,10 +3,10 @@ import { test } from "node:test";
 import * as jobGrouping from "../src/lib/job-grouping.ts";
 import { loadSource } from "./helpers.ts";
 
-type Status = "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+type Status = "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
 
-test("updates every active exact-group row atomically with a shared appliedAt", async () => {
-  const activeJobs = [
+test("updates every exact-group row atomically with shared appliedAt and expiredAt", async () => {
+  const jobs = [
     {
       id: "justjoin",
       title: "Senior Frontend Engineer",
@@ -16,6 +16,7 @@ test("updates every active exact-group row atomically with a shared appliedAt", 
       createdAt: new Date("2026-11-18T12:00:00Z"),
       applicationStatus: "INBOX" as Status,
       appliedAt: null,
+      expiredAt: null as Date | null,
     },
     {
       id: "nofluff",
@@ -26,6 +27,7 @@ test("updates every active exact-group row atomically with a shared appliedAt", 
       createdAt: new Date("2026-11-18T11:00:00Z"),
       applicationStatus: "SAVED" as Status,
       appliedAt: null,
+      expiredAt: null as Date | null,
     },
     {
       id: "related",
@@ -36,27 +38,24 @@ test("updates every active exact-group row atomically with a shared appliedAt", 
       createdAt: new Date("2026-11-18T10:00:00Z"),
       applicationStatus: "INBOX" as Status,
       appliedAt: null,
+      expiredAt: null as Date | null,
     },
   ];
   const calls: Array<{
     ids: string[];
-    data: { applicationStatus: Status; appliedAt: Date | null };
+    data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null };
   }> = [];
   let transactionCount = 0;
   const transaction = {
     job: {
-      findMany: async ({ where }: { where: { expiredAt: null } }) => {
-        assert.equal(JSON.stringify(where), JSON.stringify({ expiredAt: null }));
-        return activeJobs;
-      },
+      findMany: async () => jobs,
       updateMany: async ({
         where,
         data,
       }: {
-        where: { id: { in: string[] }; expiredAt: null };
-        data: { applicationStatus: Status; appliedAt: Date | null };
+        where: { id: { in: string[] } };
+        data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null };
       }) => {
-        assert.deepEqual(where.expiredAt, null);
         calls.push({ ids: where.id.in, data });
         return { count: where.id.in.length };
       },
@@ -64,48 +63,53 @@ test("updates every active exact-group row atomically with a shared appliedAt", 
   };
   const { updateGroupedJobStatus } = loadSource<
     typeof import("../src/lib/grouped-job-status.ts")
-  >(
-    "src/lib/grouped-job-status.ts",
-    {
-      "@/lib/prisma": {
-        prisma: {
-          $transaction: async <T>(
-            callback: (client: typeof transaction) => Promise<T>
-          ) => {
-            transactionCount++;
-            return callback(transaction);
-          },
+  >("src/lib/grouped-job-status.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        $transaction: async <T>(
+          callback: (client: typeof transaction) => Promise<T>
+        ) => {
+          transactionCount++;
+          return callback(transaction);
         },
       },
-      "@/lib/job-grouping": jobGrouping,
-    }
-  );
+    },
+    "@/lib/job-grouping": jobGrouping,
+  });
 
-  for (const status of ["REJECTED", "APPLIED", "SAVED", "INBOX"] as const) {
+  for (const status of ["REJECTED", "EXPIRED", "APPLIED", "SAVED", "INBOX"] as const) {
     const result = await updateGroupedJobStatus("justjoin", status);
     assert.equal(result.success, true);
     assert.equal(result.updatedCount, 2);
   }
 
-  assert.equal(transactionCount, 4);
-  assert.deepEqual(calls.map(call => call.ids), [
-    ["justjoin", "nofluff"],
-    ["justjoin", "nofluff"],
-    ["justjoin", "nofluff"],
-    ["justjoin", "nofluff"],
-  ]);
+  assert.equal(transactionCount, 5);
   assert.deepEqual(
-    calls.map(call => call.data.applicationStatus),
-    ["REJECTED", "APPLIED", "SAVED", "INBOX"]
+    calls.map((call) => call.ids),
+    [
+      ["justjoin", "nofluff"],
+      ["justjoin", "nofluff"],
+      ["justjoin", "nofluff"],
+      ["justjoin", "nofluff"],
+      ["justjoin", "nofluff"],
+    ]
   );
-  assert.ok(calls[1].data.appliedAt instanceof Date);
-  assert.equal(calls[0].data.appliedAt, null);
-  assert.equal(calls[2].data.appliedAt, null);
-  assert.equal(calls[3].data.appliedAt, null);
+  assert.deepEqual(
+    calls.map((call) => call.data.applicationStatus),
+    ["REJECTED", "EXPIRED", "APPLIED", "SAVED", "INBOX"]
+  );
+  assert.ok(calls[1].data.expiredAt instanceof Date);
+  assert.equal(calls[1].data.appliedAt, null);
+  assert.ok(calls[2].data.appliedAt instanceof Date);
+  assert.equal(calls[2].data.expiredAt, null);
+  assert.equal(calls[0].data.expiredAt, null);
+  assert.equal(calls[3].data.expiredAt, null);
+  assert.equal(calls[4].data.expiredAt, null);
 });
 
-test("setGroupedJobExpired keeps mixed APPLIED/SAVED group consistent in APPLIED, moves unapplied groups to REJECTED, and restores expiredAt", async () => {
-  const rows = [
+test("expiring a group with an APPLIED row preserves APPLIED status and appliedAt", async () => {
+  const appliedDate = new Date("2026-11-19T10:00:00Z");
+  const jobs = [
     {
       id: "justjoin",
       title: "Senior Frontend Engineer",
@@ -114,7 +118,7 @@ test("setGroupedJobExpired keeps mixed APPLIED/SAVED group consistent in APPLIED
       url: "https://justjoin.it/job-offer/acme-frontend",
       createdAt: new Date("2026-11-18T12:00:00Z"),
       applicationStatus: "SAVED" as Status,
-      appliedAt: null as Date | null,
+      appliedAt: null,
       expiredAt: null as Date | null,
     },
     {
@@ -125,48 +129,27 @@ test("setGroupedJobExpired keeps mixed APPLIED/SAVED group consistent in APPLIED
       url: "https://nofluffjobs.com/pl/job/acme-frontend",
       createdAt: new Date("2026-11-18T11:00:00Z"),
       applicationStatus: "APPLIED" as Status,
-      appliedAt: new Date("2026-11-19T10:00:00Z"),
-      expiredAt: null as Date | null,
-    },
-    {
-      id: "other-saved",
-      title: "Backend Engineer",
-      company: "Beta",
-      source: "JustJoinIT",
-      url: "https://justjoin.it/job-offer/beta-backend",
-      createdAt: new Date("2026-11-18T10:00:00Z"),
-      applicationStatus: "SAVED" as Status,
-      appliedAt: null as Date | null,
+      appliedAt: appliedDate,
       expiredAt: null as Date | null,
     },
   ];
-
+  let lastData: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null } | undefined;
   const transaction = {
     job: {
-      findUnique: async ({ where }: { where: { id: string } }) =>
-        rows.find((row) => row.id === where.id) ?? null,
-      findMany: async () => rows,
+      findMany: async () => jobs,
       updateMany: async ({
         where,
         data,
       }: {
         where: { id: { in: string[] } };
-        data: { expiredAt: Date | null; applicationStatus?: Status; appliedAt?: Date | null };
+        data: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null };
       }) => {
-        let count = 0;
-        for (const row of rows) {
-          if (!where.id.in.includes(row.id)) continue;
-          row.expiredAt = data.expiredAt;
-          if (data.applicationStatus) row.applicationStatus = data.applicationStatus;
-          if ("appliedAt" in data) row.appliedAt = data.appliedAt ?? null;
-          count++;
-        }
-        return { count };
+        lastData = data;
+        return { count: where.id.in.length };
       },
     },
   };
-
-  const { setGroupedJobExpired } = loadSource<
+  const { updateGroupedJobStatus } = loadSource<
     typeof import("../src/lib/grouped-job-status.ts")
   >("src/lib/grouped-job-status.ts", {
     "@/lib/prisma": {
@@ -178,29 +161,11 @@ test("setGroupedJobExpired keeps mixed APPLIED/SAVED group consistent in APPLIED
     "@/lib/job-grouping": jobGrouping,
   });
 
-  // Mixed SAVED + APPLIED group: both rows stay together as APPLIED so the offer is not split across tabs.
-  const mixedExpired = await setGroupedJobExpired("justjoin", true);
-  assert.equal(mixedExpired.success, true);
-  assert.equal(mixedExpired.updatedCount, 2);
-  assert.equal(mixedExpired.applicationStatus, "APPLIED");
-  assert.ok(rows[0].expiredAt instanceof Date);
-  assert.equal(rows[0].applicationStatus, "APPLIED");
-  assert.ok(rows[0].appliedAt instanceof Date);
-  assert.ok(rows[1].expiredAt instanceof Date);
-  assert.equal(rows[1].applicationStatus, "APPLIED");
-  assert.ok(rows[1].appliedAt instanceof Date);
-
-  // Unapplied SAVED offer moves to REJECTED on expiration.
-  const unappliedExpired = await setGroupedJobExpired("other-saved", true);
-  assert.equal(unappliedExpired.success, true);
-  assert.equal(unappliedExpired.updatedCount, 1);
-  assert.equal(unappliedExpired.applicationStatus, "REJECTED");
-  assert.equal(rows[2].applicationStatus, "REJECTED");
-  assert.equal(rows[2].appliedAt, null);
-
-  const restoredResult = await setGroupedJobExpired("justjoin", false);
-  assert.equal(restoredResult.success, true);
-  assert.equal(restoredResult.updatedCount, 2);
-  assert.equal(rows[0].expiredAt, null);
-  assert.equal(rows[1].expiredAt, null);
+  const result = await updateGroupedJobStatus("justjoin", "EXPIRED");
+  assert.equal(result.success, true);
+  assert.equal(result.applicationStatus, "APPLIED");
+  assert.equal(result.appliedAt?.getTime(), appliedDate.getTime());
+  assert.equal(lastData?.applicationStatus, "APPLIED");
+  assert.equal(lastData?.appliedAt?.getTime(), appliedDate.getTime());
+  assert.ok(lastData?.expiredAt instanceof Date);
 });

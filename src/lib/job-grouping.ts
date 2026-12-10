@@ -12,7 +12,7 @@ export interface RelatedJobVariant {
   createdAt: Date;
   workPreferences: { id: string; name: string }[];
   categories: { id: string; name: string; slug: string }[];
-  applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+  applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt?: Date | null;
 }
 
@@ -60,7 +60,7 @@ export interface MinimalJob {
   description?: string | null;
   categories?: { id: string; name: string; slug: string }[];
   workPreferences?: { id: string; name: string }[];
-  applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+  applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt?: Date | null;
   expiredAt?: Date | null;
   analysis?: JobAnalysisSummary | null;
@@ -78,7 +78,7 @@ export interface GroupedJob {
   workPreferences: { id: string; name: string }[];
   sources: JobSourceLink[];
   relatedVariants: RelatedJobVariant[];
-  applicationStatus: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+  applicationStatus: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt: Date | null;
   expiredAt?: Date | null;
   /** True when the primary job or a sibling has a non-empty stored description. */
@@ -202,7 +202,8 @@ export type JobApplicationStatus =
   | "INBOX"
   | "SAVED"
   | "APPLIED"
-  | "REJECTED";
+  | "REJECTED"
+  | "EXPIRED";
 
 /**
  * Key that decides which stored rows the dashboard renders as one card.
@@ -265,6 +266,9 @@ export function resolveGroupApplicationState(
   const rejectedItem = newestFirst.find(
     job => job.applicationStatus === "REJECTED"
   );
+  const expiredItem = newestFirst.find(
+    job => job.applicationStatus === "EXPIRED"
+  );
   const savedItem = newestFirst.find(
     job => job.applicationStatus === "SAVED"
   );
@@ -274,6 +278,7 @@ export function resolveGroupApplicationState(
     applicationStatus:
       appliedItem?.applicationStatus ??
       rejectedItem?.applicationStatus ??
+      expiredItem?.applicationStatus ??
       savedItem?.applicationStatus ??
       primary?.applicationStatus ??
       "INBOX",

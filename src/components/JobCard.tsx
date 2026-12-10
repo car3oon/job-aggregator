@@ -30,7 +30,6 @@ import {
 } from "lucide-react";
 import type { GroupedJob, JobAnalysisSummary, InterviewPrepSummary } from "@/lib/job-grouping";
 import {
-  setGroupedJobExpired,
   updateGroupedJobStatus,
   type ApplicationStatus,
 } from "@/app/actions/job";
@@ -549,10 +548,6 @@ export function JobCard({
   const [appliedAt, setAppliedAt] = useState<Date | string | null>(
     job.appliedAt || null,
   );
-  const [expiredAt, setExpiredAt] = useState<Date | string | null>(
-    job.expiredAt ?? null,
-  );
-  const isExpired = expiredAt !== null;
 
   // AI analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -614,35 +609,6 @@ export function JobCard({
     startTransition(async () => {
       const res = await updateGroupedJobStatus(job.id, newStatus);
       if (res?.error) {
-        setStatus(prevStatus);
-        setAppliedAt(prevAppliedAt);
-      }
-    });
-  };
-
-  const handleExpireToggle = (expired: boolean) => {
-    const prevExpiredAt = expiredAt;
-    const prevStatus = status;
-    const prevAppliedAt = appliedAt;
-
-    const nextExpiredAt = expired ? new Date() : null;
-    const nextStatus =
-      expired && (status === "INBOX" || status === "SAVED")
-        ? "REJECTED"
-        : status;
-    const nextAppliedAt =
-      expired && (status === "INBOX" || status === "SAVED")
-        ? null
-        : appliedAt;
-
-    setExpiredAt(nextExpiredAt);
-    setStatus(nextStatus);
-    setAppliedAt(nextAppliedAt);
-
-    startTransition(async () => {
-      const res = await setGroupedJobExpired(job.id, expired);
-      if (res?.error) {
-        setExpiredAt(prevExpiredAt);
         setStatus(prevStatus);
         setAppliedAt(prevAppliedAt);
       }
@@ -775,7 +741,7 @@ export function JobCard({
                 Rejected
               </span>
             )}
-            {isExpired && (
+            {(status === "EXPIRED" || Boolean(job.expiredAt)) && (
               <span
                 className={cn(
                   STATUS_BADGE_BASE,
@@ -966,86 +932,73 @@ export function JobCard({
             )}
 
             {/* Status Actions */}
-            {!isExpired ? (
-              <>
-                {status !== "SAVED" && status !== "APPLIED" && (
-                  <button
-                    type="button"
-                    disabled={isPending || isAnalyzing}
-                    onClick={() => handleStatusChange("SAVED")}
-                    className={cn(
-                      STATUS_BTN_BASE,
-                      "hover:bg-amber-500/10 hover:text-amber-600 hover:border-amber-500/30"
-                    )}
-                    title="Save for later"
-                  >
-                    <Bookmark className="w-3 h-3" />
-                    <span>Save</span>
-                  </button>
-                )}
-                {status !== "APPLIED" && (
-                  <button
-                    type="button"
-                    disabled={isPending || isAnalyzing}
-                    onClick={() => handleStatusChange("APPLIED")}
-                    className={cn(
-                      STATUS_BTN_BASE,
-                      "hover:bg-emerald-500/10 hover:text-emerald-600 hover:border-emerald-500/30"
-                    )}
-                    title="Mark as Applied"
-                  >
-                    <Send className="w-3 h-3" />
-                    <span>Applied</span>
-                  </button>
-                )}
-                {status !== "REJECTED" && (
-                  <button
-                    type="button"
-                    disabled={isPending || isAnalyzing}
-                    onClick={() => handleStatusChange("REJECTED")}
-                    className={cn(
-                      STATUS_BTN_BASE,
-                      "hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
-                    )}
-                    title="Reject offer"
-                  >
-                    <X className="w-3 h-3" />
-                    <span>Reject</span>
-                  </button>
-                )}
-                {status !== "INBOX" && (
-                  <button
-                    type="button"
-                    disabled={isPending || isAnalyzing}
-                    onClick={() => handleStatusChange("INBOX")}
-                    className={cn(STATUS_BTN_BASE, "hover:bg-secondary")}
-                    title="Move back to Inbox"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Inbox</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={isPending || isAnalyzing}
-                  onClick={() => handleExpireToggle(true)}
-                  className={cn(STATUS_BTN_BASE, "hover:bg-muted hover:text-foreground")}
-                  title="Mark offer as expired"
-                >
-                  <CalendarOff className="w-3 h-3" />
-                  <span>Expired</span>
-                </button>
-              </>
-            ) : (
+            {status !== "SAVED" && status !== "APPLIED" && (
               <button
                 type="button"
                 disabled={isPending || isAnalyzing}
-                onClick={() => handleExpireToggle(false)}
+                onClick={() => handleStatusChange("SAVED")}
+                className={cn(
+                  STATUS_BTN_BASE,
+                  "hover:bg-amber-500/10 hover:text-amber-600 hover:border-amber-500/30"
+                )}
+                title="Save for later"
+              >
+                <Bookmark className="w-3 h-3" />
+                <span>Save</span>
+              </button>
+            )}
+            {status !== "APPLIED" && (
+              <button
+                type="button"
+                disabled={isPending || isAnalyzing}
+                onClick={() => handleStatusChange("APPLIED")}
+                className={cn(
+                  STATUS_BTN_BASE,
+                  "hover:bg-emerald-500/10 hover:text-emerald-600 hover:border-emerald-500/30"
+                )}
+                title="Mark as Applied"
+              >
+                <Send className="w-3 h-3" />
+                <span>Applied</span>
+              </button>
+            )}
+            {status !== "REJECTED" && (
+              <button
+                type="button"
+                disabled={isPending || isAnalyzing}
+                onClick={() => handleStatusChange("REJECTED")}
+                className={cn(
+                  STATUS_BTN_BASE,
+                  "hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
+                )}
+                title="Reject offer"
+              >
+                <X className="w-3 h-3" />
+                <span>Reject</span>
+              </button>
+            )}
+            {status !== "EXPIRED" && status !== "APPLIED" && (
+              <button
+                type="button"
+                disabled={isPending || isAnalyzing}
+                onClick={() => handleStatusChange("EXPIRED")}
+                className={cn(STATUS_BTN_BASE, "hover:bg-muted hover:text-foreground")}
+                title="Mark offer as expired"
+              >
+                <CalendarOff className="w-3 h-3" />
+                <span>Expired</span>
+              </button>
+            )}
+            {status !== "INBOX" && (
+              <button
+                type="button"
+                disabled={isPending || isAnalyzing}
+                onClick={() => handleStatusChange("INBOX")}
                 className={cn(STATUS_BTN_BASE, "hover:bg-secondary")}
-                title="Restore expired offer"
+                title="Move back to Inbox"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Restore</span>
+                <span>Inbox</span>
               </button>
             )}
           </div>

@@ -9,7 +9,7 @@ export interface AssistantJobItem {
   company: string | null;
   url: string;
   source: string;
-  applicationStatus: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+  applicationStatus: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt: string | null;
   createdAt: string;
   categories: string[];
@@ -18,7 +18,7 @@ export interface AssistantJobItem {
 
 export interface GetJobsOptions {
   query?: string;
-  status?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "ALL";
+  status?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED" | "ALL";
   categorySlug?: string;
   limit?: number;
 }
@@ -29,7 +29,7 @@ export async function getJobsForAssistant(options: GetJobsOptions = {}): Promise
   // Build Prisma where clause
   const where: {
     expiredAt?: null;
-    applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+    applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
     categories?: { some: { slug: string } };
     OR?: Array<{
       title?: { contains: string; mode: "insensitive" };
@@ -45,6 +45,8 @@ export async function getJobsForAssistant(options: GetJobsOptions = {}): Promise
     where.applicationStatus = "APPLIED";
   } else if (status === "REJECTED") {
     where.applicationStatus = "REJECTED";
+  } else if (status === "EXPIRED") {
+    where.applicationStatus = "EXPIRED";
   } else if (status === "ALL") {
     where.expiredAt = null;
   } else {
@@ -82,7 +84,7 @@ export async function getJobsForAssistant(options: GetJobsOptions = {}): Promise
     company: job.company,
     url: job.url,
     source: job.source,
-    applicationStatus: job.applicationStatus as "INBOX" | "SAVED" | "APPLIED" | "REJECTED",
+    applicationStatus: job.applicationStatus as "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED",
     appliedAt: job.appliedAt ? job.appliedAt.toISOString() : null,
     createdAt: job.createdAt.toISOString(),
     categories: job.categories.map((c) => c.name),
@@ -93,7 +95,7 @@ export async function getJobsForAssistant(options: GetJobsOptions = {}): Promise
 export interface UpdateJobStatusOptions {
   jobId?: string;
   searchQuery?: string;
-  status: "INBOX" | "SAVED" | "APPLIED" | "REJECTED";
+  status: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
 }
 
 export async function updateJobStatusForAssistant(options: UpdateJobStatusOptions) {
@@ -173,25 +175,32 @@ export async function updateJobStatusForAssistant(options: UpdateJobStatusOption
     // Safe to ignore outside Next.js request context (e.g. tests)
   }
 
+  const effectiveStatus = updated.applicationStatus;
+  const preservedApplied =
+    options.status === "EXPIRED" && effectiveStatus === "APPLIED";
+
   return {
     success: true,
-    message: `Updated "${updated.title}"${updated.company ? ` at ${updated.company}` : ""} to status ${options.status} across ${updated.updatedCount} source listing${updated.updatedCount === 1 ? "" : "s"}.`,
+    message: preservedApplied
+      ? `Marked "${updated.title}"${updated.company ? ` at ${updated.company}` : ""} as expired while preserving APPLIED status across ${updated.updatedCount} source listing${updated.updatedCount === 1 ? "" : "s"}.`
+      : `Updated "${updated.title}"${updated.company ? ` at ${updated.company}` : ""} to status ${effectiveStatus} across ${updated.updatedCount} source listing${updated.updatedCount === 1 ? "" : "s"}.`,
     job: {
       id: targetId,
       title: updated.title,
       company: updated.company,
-      status: options.status,
+      status: effectiveStatus,
       appliedAt: updated.appliedAt?.toISOString() ?? null,
     },
   };
 }
 
 export async function getDashboardStatsForAssistant() {
-  const [inboxCount, savedCount, appliedCount, rejectedCount, totalActive, lastScrape] = await Promise.all([
+  const [inboxCount, savedCount, appliedCount, rejectedCount, expiredCount, totalActive, lastScrape] = await Promise.all([
     prisma.job.count({ where: { applicationStatus: "INBOX", expiredAt: null } }),
-    prisma.job.count({ where: { applicationStatus: "SAVED" } }),
+    prisma.job.count({ where: { applicationStatus: "SAVED", expiredAt: null } }),
     prisma.job.count({ where: { applicationStatus: "APPLIED" } }),
     prisma.job.count({ where: { applicationStatus: "REJECTED" } }),
+    prisma.job.count({ where: { applicationStatus: "EXPIRED" } }),
     prisma.job.count({ where: { expiredAt: null } }),
     prisma.scrapeHistory.findFirst({ orderBy: { startedAt: "desc" } }),
   ]);
@@ -201,6 +210,7 @@ export async function getDashboardStatsForAssistant() {
     savedJobs: savedCount,
     appliedJobs: appliedCount,
     rejectedJobs: rejectedCount,
+    expiredJobs: expiredCount,
     totalActiveJobs: totalActive,
     lastScrape: lastScrape
       ? {

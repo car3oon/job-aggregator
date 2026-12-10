@@ -11,7 +11,6 @@ const { load } = require("cheerio") as typeof import("cheerio");
 
 const mockJobActions = {
   updateGroupedJobStatus: async () => ({ success: true }),
-  setGroupedJobExpired: async () => ({ success: true }),
 };
 const mockAnalysisActions = {
   analyzeJob: async () => ({ ok: false, error: "mock" }),
@@ -355,7 +354,7 @@ test("job cards display gap feedback and missing skill badges when no CV matches
   assert.match(missingBadge.text(), /German language/);
 });
 
-test("JobCard renders Expired action for active offers and Expired badge + Restore button for expired offers", () => {
+test("JobCard renders Expired action for active offers and Expired badge + Inbox button for EXPIRED status", () => {
   const { JobCard } = loadSource<{
     JobCard: (props: {
       job: GroupedJob;
@@ -393,7 +392,6 @@ test("JobCard renders Expired action for active offers and Expired badge + Resto
   );
   const $active = load(activeHtml);
   assert.equal($active("button[title='Mark offer as expired']").length, 1);
-  assert.equal($active("button[title='Restore expired offer']").length, 0);
 
   const expiredHtml = renderToStaticMarkup(
     createElement(JobCard, {
@@ -408,7 +406,7 @@ test("JobCard renders Expired action for active offers and Expired badge + Resto
         workPreferences: [],
         sources: [],
         relatedVariants: [],
-        applicationStatus: "REJECTED",
+        applicationStatus: "EXPIRED",
         appliedAt: null,
         expiredAt: new Date("2026-10-23T10:00:00Z"),
         ...baseJob,
@@ -420,7 +418,33 @@ test("JobCard renders Expired action for active offers and Expired badge + Resto
   );
   const $expired = load(expiredHtml);
   assert.match($expired.root().text(), /Expired/);
-  assert.equal($expired("button[title='Restore expired offer']").length, 1);
   assert.equal($expired("button[title='Mark offer as expired']").length, 0);
+  assert.equal($expired("button[title='Move back to Inbox']").length, 1);
+
+  const appliedHtml = renderToStaticMarkup(
+    createElement(JobCard, {
+      job: {
+        id: "applied-job",
+        title: "Frontend Developer",
+        company: "Acme",
+        url: "https://example.test/applied",
+        createdAt,
+        updatedAt: createdAt,
+        categories: [],
+        workPreferences: [],
+        sources: [],
+        relatedVariants: [],
+        applicationStatus: "APPLIED",
+        appliedAt: createdAt,
+        expiredAt: null,
+        ...baseJob,
+      },
+      now,
+      currentComparedCvHash: null,
+      currentDescriptionHash: null,
+    })
+  );
+  const $applied = load(appliedHtml);
+  assert.equal($applied("button[title='Mark offer as expired']").length, 0);
 });
 
