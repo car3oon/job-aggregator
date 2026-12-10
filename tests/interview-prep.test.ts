@@ -250,6 +250,62 @@ const uiModules = {
   },
 };
 
+function findElementByTitle(
+  node: unknown,
+  title: string
+): { props: { onClick?: () => void } } | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElementByTitle(child, title);
+      if (found) return found;
+    }
+    return null;
+  }
+  const el = node as { props?: { title?: string; children?: unknown; onClick?: () => void } };
+  if (el.props?.title === title) return el as { props: { onClick?: () => void } };
+  return el.props?.children ? findElementByTitle(el.props.children, title) : null;
+}
+
+function renderJobCardWithOpenPrep(props: {
+  job: GroupedJob;
+  now: number;
+  currentComparedCvHash: string | null;
+  currentDescriptionHash: string | null;
+}) {
+  const states: unknown[] = [];
+  let stateIndex = 0;
+  const { JobCard } = loadSource<{
+    JobCard: (p: typeof props) => ReturnType<typeof createElement>;
+  }>("src/components/JobCard.tsx", {
+    ...baseModules,
+    react: {
+      useState: (initial: unknown) => {
+        const idx = stateIndex++;
+        if (!(idx in states)) states[idx] = initial;
+        return [
+          states[idx],
+          (next: unknown) => {
+            states[idx] =
+              typeof next === "function"
+                ? (next as (prev: unknown) => unknown)(states[idx])
+                : next;
+          },
+        ];
+      },
+      useTransition: () => [false, (fn: () => void) => fn()],
+    },
+  });
+
+  stateIndex = 0;
+  const initialTree = JobCard(props);
+  const toggleBtn = findElementByTitle(initialTree, "Show Interview Prep");
+  toggleBtn?.props.onClick?.();
+
+  stateIndex = 0;
+  return load(renderToStaticMarkup(createElement(JobCard, props)));
+}
+
 function makeJob(overrides: Partial<GroupedJob> = {}): GroupedJob {
   const createdAt = new Date("2026-11-20T10:00:00Z");
   return {
@@ -308,25 +364,13 @@ describe("JobCard Interview Prep UI", () => {
   });
 
   test("renders interview prep panel with all sections when prep exists", () => {
-    const { JobCard } = loadSource<{
-      JobCard: (props: {
-        job: GroupedJob;
-        now: number;
-        currentComparedCvHash: string | null;
-        currentDescriptionHash: string | null;
-      }) => ReturnType<typeof createElement>;
-    }>("src/components/JobCard.tsx", uiModules);
-
     const job = makeJob({ interviewPrep: makePrep() });
-    const html = renderToStaticMarkup(
-      createElement(JobCard, {
-        job,
-        now: Date.now(),
-        currentComparedCvHash: "def456",
-        currentDescriptionHash: "abc123",
-      })
-    );
-    const $ = load(html);
+    const $ = renderJobCardWithOpenPrep({
+      job,
+      now: Date.now(),
+      currentComparedCvHash: "def456",
+      currentDescriptionHash: "abc123",
+    });
     const text = $.root().text();
     assert.match(text, /Interview Prep/);
     assert.match(text, /Prep Priorities/);
@@ -339,25 +383,13 @@ describe("JobCard Interview Prep UI", () => {
   });
 
   test("shows stale badge when description hash differs", () => {
-    const { JobCard } = loadSource<{
-      JobCard: (props: {
-        job: GroupedJob;
-        now: number;
-        currentComparedCvHash: string | null;
-        currentDescriptionHash: string | null;
-      }) => ReturnType<typeof createElement>;
-    }>("src/components/JobCard.tsx", uiModules);
-
     const job = makeJob({ interviewPrep: makePrep({ descriptionHash: "old-hash" }) });
-    const html = renderToStaticMarkup(
-      createElement(JobCard, {
-        job,
-        now: Date.now(),
-        currentComparedCvHash: "def456",
-        currentDescriptionHash: "new-hash",
-      })
-    );
-    const $ = load(html);
+    const $ = renderJobCardWithOpenPrep({
+      job,
+      now: Date.now(),
+      currentComparedCvHash: "def456",
+      currentDescriptionHash: "new-hash",
+    });
     assert.match($.root().text(), /re-generate available/i);
   });
 });

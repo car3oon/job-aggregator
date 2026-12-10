@@ -10,6 +10,7 @@ import {
   Send,
   RotateCcw,
   Loader2,
+  CalendarOff,
 } from "lucide-react";
 import { updateGroupedJobStatus, type ApplicationStatus } from "@/app/actions/job";
 import { toast } from "@/components/ui/toast";
@@ -95,6 +96,12 @@ export function ChatJobCard({ job }: ChatJobCardProps) {
               Rejected
             </span>
           )}
+          {status === "EXPIRED" && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <CalendarOff className="h-2.5 w-2.5" />
+              Expired
+            </span>
+          )}
           {status === "INBOX" && (
             <span className="inline-flex items-center rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               Inbox
@@ -171,7 +178,24 @@ export function ChatJobCard({ job }: ChatJobCardProps) {
           </button>
         )}
 
-        {(status === "SAVED" || status === "APPLIED" || status === "REJECTED") && (
+        {status !== "EXPIRED" && status !== "APPLIED" && (
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => handleStatusChange("EXPIRED")}
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            title="Mark offer as expired"
+          >
+            {isPending ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <CalendarOff className="h-3 w-3" />
+            )}
+            <span>Expired</span>
+          </button>
+        )}
+
+        {(status === "SAVED" || status === "APPLIED" || status === "REJECTED" || status === "EXPIRED") && (
           <button
             type="button"
             disabled={isPending}

@@ -141,4 +141,43 @@ describe("Saved offer availability", () => {
       findMany: async () => [saved("expired")], updateMany: async () => { throw new Error("Database unavailable"); },
     }, () => {}), /Database unavailable/);
   });
+
+  test("syncs EXPIRED applicationStatus on portal expiry/restore while preserving APPLIED", async () => {
+    const jobs = [
+      { ...saved("saved-offer", false), applicationStatus: "SAVED" as const },
+      { ...saved("applied-offer", false), applicationStatus: "APPLIED" as const },
+      { ...saved("restored-offer", true), applicationStatus: "EXPIRED" as const },
+    ];
+    const updates: Array<{ id: string; expiredAt: Date | null; applicationStatus?: string }> = [];
+    const adapter: ScraperAdapter = {
+      domain: "nofluffjobs.com",
+      sourceName: "NoFluffJobs",
+      scrape: async () => [],
+      getStatus: async (url) => (url.endsWith("restored-offer") ? "active" : "expired"),
+    };
+
+    await refreshJobAvailability(
+      adapter,
+      {
+        findMany: async () => jobs,
+        updateMany: async ({ where, data }) => {
+          updates.push({
+            id: where.id,
+            expiredAt: data.expiredAt,
+            applicationStatus: data.applicationStatus,
+          });
+          return { count: 1 };
+        },
+      },
+      () => {}
+    );
+
+    assert.equal(updates.length, 3);
+    assert.equal(updates[0].id, "saved-offer");
+    assert.equal(updates[0].applicationStatus, "EXPIRED");
+    assert.equal(updates[1].id, "applied-offer");
+    assert.equal(updates[1].applicationStatus, undefined);
+    assert.equal(updates[2].id, "restored-offer");
+    assert.equal(updates[2].applicationStatus, "INBOX");
+  });
 });

@@ -14,7 +14,6 @@ export type GroupedJobStatusResult =
       company: string | null;
       applicationStatus: JobApplicationStatus;
       appliedAt: Date | null;
-      expiredAt?: Date | null;
     };
 
 export async function updateGroupedJobStatus(
@@ -30,12 +29,14 @@ export async function updateGroupedJobStatus(
     "SAVED",
     "APPLIED",
     "REJECTED",
+    "EXPIRED",
   ];
   if (!validStatuses.includes(status)) {
     return { success: false, message: "Invalid application status." };
   }
 
   const appliedAt = status === "APPLIED" ? new Date() : null;
+  const expiredAt = status === "EXPIRED" ? new Date() : null;
 
   return prisma.$transaction(async (transaction): Promise<GroupedJobStatusResult> => {
     if (typeof transaction.job.findUnique === "function") {
@@ -48,28 +49,38 @@ export async function updateGroupedJobStatus(
           source: true,
           url: true,
           createdAt: true,
-          expiredAt: true,
+          applicationStatus: true,
+          appliedAt: true,
         },
       });
 
-      if (!target || target.expiredAt !== null) {
+      if (!target) {
         return {
           success: false as const,
-          message: "The active job offer could not be found.",
+          message: "The job offer could not be found.",
         };
       }
 
       // Offers without a company are never grouped with other portal listings
       if (!target.company) {
+        const preserveApplied =
+          status === "EXPIRED" && target.applicationStatus === "APPLIED";
+        const effectiveStatus = preserveApplied ? "APPLIED" : status;
+        const effectiveAppliedAt = preserveApplied ? target.appliedAt : appliedAt;
+
         const updated = await transaction.job.updateMany({
-          where: { id: target.id, expiredAt: null },
-          data: { applicationStatus: status, appliedAt },
+          where: { id: target.id },
+          data: {
+            applicationStatus: effectiveStatus,
+            appliedAt: effectiveAppliedAt,
+            expiredAt,
+          },
         });
 
         if (updated.count === 0) {
           return {
             success: false as const,
-            message: "No active job offers were updated.",
+            message: "No job offers were updated.",
           };
         }
 
@@ -78,14 +89,13 @@ export async function updateGroupedJobStatus(
           updatedCount: updated.count,
           title: target.title,
           company: target.company,
-          applicationStatus: status,
-          appliedAt,
+          applicationStatus: effectiveStatus,
+          appliedAt: effectiveAppliedAt,
         };
       }
     }
 
-    const activeJobs = await transaction.job.findMany({
-      where: { expiredAt: null },
+    const allJobs = await transaction.job.findMany({
       select: {
         id: true,
         title: true,
@@ -97,65 +107,7 @@ export async function updateGroupedJobStatus(
         appliedAt: true,
       },
     });
-    const target = activeJobs.find((job) => job.id === jobId);
-
-    if (!target) {
-      return {
-        success: false as const,
-        message: "The active job offer could not be found.",
-      };
-    }
-
-    const memberIds = resolveGroupMemberIds(activeJobs, target);
-    const updated = await transaction.job.updateMany({
-      where: { id: { in: memberIds }, expiredAt: null },
-      data: { applicationStatus: status, appliedAt },
-    });
-
-    if (updated.count === 0) {
-      return {
-        success: false as const,
-        message: "No active job offers were updated.",
-      };
-    }
-
-    return {
-      success: true as const,
-      updatedCount: updated.count,
-      title: target.title,
-      company: target.company,
-      applicationStatus: status,
-      appliedAt,
-    };
-  });
-}
-
-export async function setGroupedJobExpired(
-  jobId: string,
-  expired: boolean
-): Promise<GroupedJobStatusResult> {
-  if (!jobId) {
-    return { success: false, message: "Missing job ID." };
-  }
-
-  return prisma.$transaction(async (transaction): Promise<GroupedJobStatusResult> => {
-    const target =
-      typeof transaction.job.findUnique === "function"
-        ? await transaction.job.findUnique({
-            where: { id: jobId },
-            select: {
-              id: true,
-              title: true,
-              company: true,
-              source: true,
-              url: true,
-              createdAt: true,
-              applicationStatus: true,
-              appliedAt: true,
-              expiredAt: true,
-            },
-          })
-        : null;
+    const target = allJobs.find((job) => job.id === jobId);
 
     if (!target) {
       return {
@@ -164,77 +116,30 @@ export async function setGroupedJobExpired(
       };
     }
 
-    let memberIds: string[];
-    let memberRows: Array<{
-      id: string;
-      applicationStatus: JobApplicationStatus;
-      appliedAt: Date | null;
-      createdAt: Date;
-    }>;
-    if (!target.company) {
-      memberIds = [target.id];
-      memberRows = [target];
-    } else {
-      const allJobs = await transaction.job.findMany({
-        select: {
-          id: true,
-          title: true,
-          company: true,
-          source: true,
-          url: true,
-          createdAt: true,
-          applicationStatus: true,
-          appliedAt: true,
-        },
-      });
-      memberIds = resolveGroupMemberIds(allJobs, target);
-      const memberIdSet = new Set(memberIds);
-      memberRows = allJobs.filter((job) => memberIdSet.has(job.id));
-    }
+    const memberIds = resolveGroupMemberIds(allJobs, target);
+    const memberIdSet = new Set(memberIds);
+    const memberRows = allJobs.filter((job) => memberIdSet.has(job.id));
+    const groupState = resolveGroupApplicationState(memberRows);
+    // Preserve APPLIED history when expiring an applied group (matching scraper behavior)
+    const preserveApplied =
+      status === "EXPIRED" && groupState.applicationStatus === "APPLIED";
+    const effectiveStatus: JobApplicationStatus = preserveApplied
+      ? "APPLIED"
+      : status;
+    const effectiveAppliedAt = preserveApplied
+      ? (groupState.appliedAt ?? new Date())
+      : appliedAt;
 
-    if (expired) {
-      const expiredAt = new Date();
-      // Resolve the whole group to one consistent status so mixed-status siblings
-      // (e.g. APPLIED + SAVED) never split across Applied and Rejected tabs.
-      const groupState = resolveGroupApplicationState(memberRows);
-      const nextStatus: JobApplicationStatus =
-        groupState.applicationStatus === "APPLIED" ? "APPLIED" : "REJECTED";
-      const nextAppliedAt =
-        nextStatus === "APPLIED" ? (groupState.appliedAt ?? new Date()) : null;
-
-      const updated = await transaction.job.updateMany({
-        where: { id: { in: memberIds } },
-        data: {
-          expiredAt,
-          applicationStatus: nextStatus,
-          appliedAt: nextAppliedAt,
-        },
-      });
-
-      if (updated.count === 0) {
-        return {
-          success: false as const,
-          message: "No job offers were updated.",
-        };
-      }
-
-      return {
-        success: true as const,
-        updatedCount: updated.count,
-        title: target.title,
-        company: target.company,
-        applicationStatus: nextStatus,
-        appliedAt: nextAppliedAt,
-        expiredAt,
-      };
-    }
-
-    const restored = await transaction.job.updateMany({
+    const updated = await transaction.job.updateMany({
       where: { id: { in: memberIds } },
-      data: { expiredAt: null },
+      data: {
+        applicationStatus: effectiveStatus,
+        appliedAt: effectiveAppliedAt,
+        expiredAt,
+      },
     });
 
-    if (restored.count === 0) {
+    if (updated.count === 0) {
       return {
         success: false as const,
         message: "No job offers were updated.",
@@ -243,12 +148,11 @@ export async function setGroupedJobExpired(
 
     return {
       success: true as const,
-      updatedCount: restored.count,
+      updatedCount: updated.count,
       title: target.title,
       company: target.company,
-      applicationStatus: target.applicationStatus,
-      appliedAt: target.appliedAt,
-      expiredAt: null,
+      applicationStatus: effectiveStatus,
+      appliedAt: effectiveAppliedAt,
     };
   });
 }

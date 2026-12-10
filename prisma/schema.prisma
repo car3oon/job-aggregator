@@ -32,6 +32,7 @@ enum ApplicationStatus {
   SAVED
   APPLIED
   REJECTED
+  EXPIRED
 }
 
 model Category {

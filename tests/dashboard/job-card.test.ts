@@ -11,7 +11,6 @@ const { load } = require("cheerio") as typeof import("cheerio");
 
 const mockJobActions = {
   updateGroupedJobStatus: async () => ({ success: true }),
-  setGroupedJobExpired: async () => ({ success: true }),
 };
 const mockAnalysisActions = {
   analyzeJob: async () => ({ ok: false, error: "mock" }),
@@ -43,6 +42,63 @@ const baseJob = {
   analysis: null,
   interviewPrep: null,
 };
+
+function findElementByTitle(
+  node: unknown,
+  title: string
+): { props: { onClick?: () => void } } | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElementByTitle(child, title);
+      if (found) return found;
+    }
+    return null;
+  }
+  const el = node as { props?: { title?: string; children?: unknown; onClick?: () => void } };
+  if (el.props?.title === title) return el as { props: { onClick?: () => void } };
+  return el.props?.children ? findElementByTitle(el.props.children, title) : null;
+}
+
+function renderJobCardWithOpenAnalysis(props: {
+  job: GroupedJob;
+  now: number;
+  currentComparedCvHash: string | null;
+  currentDescriptionHash: string | null;
+  currentWorkPreferencesHash?: string | null;
+}) {
+  const states: unknown[] = [];
+  let stateIndex = 0;
+  const { JobCard } = loadSource<{
+    JobCard: (p: typeof props) => ReturnType<typeof createElement>;
+  }>("src/components/JobCard.tsx", {
+    ...baseModules,
+    react: {
+      useState: (initial: unknown) => {
+        const idx = stateIndex++;
+        if (!(idx in states)) states[idx] = initial;
+        return [
+          states[idx],
+          (next: unknown) => {
+            states[idx] =
+              typeof next === "function"
+                ? (next as (prev: unknown) => unknown)(states[idx])
+                : next;
+          },
+        ];
+      },
+      useTransition: () => [false, (fn: () => void) => fn()],
+    },
+  });
+
+  stateIndex = 0;
+  const initialTree = JobCard(props);
+  const toggleBtn = findElementByTitle(initialTree, "Show AI Analysis");
+  toggleBtn?.props.onClick?.();
+
+  stateIndex = 0;
+  return load(renderToStaticMarkup(createElement(JobCard, props)));
+}
 
 test("job cards render identical dates and New badges across time zones and hydration delays", () => {
   const originalZone = process.env.TZ;
@@ -126,13 +182,6 @@ test("multi-source job cards use provider badges instead of a single title link"
 
 test("job cards mark analysis stale when the description changes", () => {
   const now = Date.parse("2026-10-23T00:59:59Z");
-  const { JobCard } = loadSource<{ JobCard: (props: { job: GroupedJob; now: number; currentComparedCvHash: string | null; currentDescriptionHash: string | null }) => ReturnType<typeof createElement> }>("src/components/JobCard.tsx", {
-    ...baseModules,
-    react: {
-      useState: (initial: unknown) => [initial, () => {}],
-      useTransition: () => [false, (fn: () => void) => fn()],
-    },
-  });
   const createdAt = new Date("2026-10-20T10:00:00Z");
   const job: GroupedJob = {
     id: "primary", title: "Fullstack Engineer", company: "Acme", url: "https://example.test/job",
@@ -160,12 +209,12 @@ test("job cards mark analysis stale when the description changes", () => {
     },
   };
 
-  const $ = load(renderToStaticMarkup(createElement(JobCard, {
+  const $ = renderJobCardWithOpenAnalysis({
     job,
     now,
     currentComparedCvHash: null,
     currentDescriptionHash: "new-description-hash",
-  })));
+  });
   assert.match($.root().text(), /Job, CV, or work preference data changed — re-analyze available/);
   // The header button must stay a hide/show toggle even when the result is stale.
   assert.equal($("button[title='Hide AI Analysis']").length, 1);
@@ -173,21 +222,6 @@ test("job cards mark analysis stale when the description changes", () => {
 
 test("job cards mark analysis stale when active work preferences change", () => {
   const now = Date.parse("2026-10-23T00:59:59Z");
-  const { JobCard } = loadSource<{
-    JobCard: (props: {
-      job: GroupedJob;
-      now: number;
-      currentComparedCvHash: string | null;
-      currentDescriptionHash: string | null;
-      currentWorkPreferencesHash?: string | null;
-    }) => ReturnType<typeof createElement>;
-  }>("src/components/JobCard.tsx", {
-    ...baseModules,
-    react: {
-      useState: (initial: unknown) => [initial, () => {}],
-      useTransition: () => [false, (fn: () => void) => fn()],
-    },
-  });
   const createdAt = new Date("2026-10-20T10:00:00Z");
   const job: GroupedJob = {
     id: "primary",
@@ -225,17 +259,13 @@ test("job cards mark analysis stale when active work preferences change", () => 
     },
   };
 
-  const $ = load(
-    renderToStaticMarkup(
-      createElement(JobCard, {
-        job,
-        now,
-        currentComparedCvHash: null,
-        currentDescriptionHash: "description-hash",
-        currentWorkPreferencesHash: "new-preferences-hash",
-      })
-    )
-  );
+  const $ = renderJobCardWithOpenAnalysis({
+    job,
+    now,
+    currentComparedCvHash: null,
+    currentDescriptionHash: "description-hash",
+    currentWorkPreferencesHash: "new-preferences-hash",
+  });
   assert.match($.root().text(), /Job, CV, or work preference data changed — re-analyze available/);
 });
 
@@ -271,21 +301,6 @@ test("the header AI button never re-runs an existing analysis", () => {
 
 test("job cards display gap feedback and missing skill badges when no CV matches", () => {
   const now = Date.parse("2026-10-23T00:59:59Z");
-  const { JobCard } = loadSource<{
-    JobCard: (props: {
-      job: GroupedJob;
-      now: number;
-      currentComparedCvHash: string | null;
-      currentDescriptionHash: string | null;
-      currentWorkPreferencesHash?: string | null;
-    }) => ReturnType<typeof createElement>;
-  }>("src/components/JobCard.tsx", {
-    ...baseModules,
-    react: {
-      useState: (initial: unknown) => [initial, () => {}],
-      useTransition: () => [false, (fn: () => void) => fn()],
-    },
-  });
   const createdAt = new Date("2026-10-20T10:00:00Z");
   const job: GroupedJob = {
     id: "primary",
@@ -325,17 +340,13 @@ test("job cards display gap feedback and missing skill badges when no CV matches
     },
   };
 
-  const $ = load(
-    renderToStaticMarkup(
-      createElement(JobCard, {
-        job,
-        now,
-        currentComparedCvHash: "cv-hash",
-        currentDescriptionHash: "desc-hash",
-        currentWorkPreferencesHash: "pref-hash",
-      })
-    )
-  );
+  const $ = renderJobCardWithOpenAnalysis({
+    job,
+    now,
+    currentComparedCvHash: "cv-hash",
+    currentDescriptionHash: "desc-hash",
+    currentWorkPreferencesHash: "pref-hash",
+  });
 
   assert.match($.root().text(), /No matching CV recommended/);
   assert.match(
@@ -355,7 +366,7 @@ test("job cards display gap feedback and missing skill badges when no CV matches
   assert.match(missingBadge.text(), /German language/);
 });
 
-test("JobCard renders Expired action for active offers and Expired badge + Restore button for expired offers", () => {
+test("JobCard renders Expired action for active offers and Expired badge + Inbox button for EXPIRED status", () => {
   const { JobCard } = loadSource<{
     JobCard: (props: {
       job: GroupedJob;
@@ -393,7 +404,6 @@ test("JobCard renders Expired action for active offers and Expired badge + Resto
   );
   const $active = load(activeHtml);
   assert.equal($active("button[title='Mark offer as expired']").length, 1);
-  assert.equal($active("button[title='Restore expired offer']").length, 0);
 
   const expiredHtml = renderToStaticMarkup(
     createElement(JobCard, {
@@ -408,7 +418,7 @@ test("JobCard renders Expired action for active offers and Expired badge + Resto
         workPreferences: [],
         sources: [],
         relatedVariants: [],
-        applicationStatus: "REJECTED",
+        applicationStatus: "EXPIRED",
         appliedAt: null,
         expiredAt: new Date("2026-10-23T10:00:00Z"),
         ...baseJob,
@@ -420,7 +430,113 @@ test("JobCard renders Expired action for active offers and Expired badge + Resto
   );
   const $expired = load(expiredHtml);
   assert.match($expired.root().text(), /Expired/);
-  assert.equal($expired("button[title='Restore expired offer']").length, 1);
   assert.equal($expired("button[title='Mark offer as expired']").length, 0);
+  assert.equal($expired("button[title='Move back to Inbox']").length, 1);
+
+  const appliedHtml = renderToStaticMarkup(
+    createElement(JobCard, {
+      job: {
+        id: "applied-job",
+        title: "Frontend Developer",
+        company: "Acme",
+        url: "https://example.test/applied",
+        createdAt,
+        updatedAt: createdAt,
+        categories: [],
+        workPreferences: [],
+        sources: [],
+        relatedVariants: [],
+        applicationStatus: "APPLIED",
+        appliedAt: createdAt,
+        expiredAt: null,
+        ...baseJob,
+      },
+      now,
+      currentComparedCvHash: null,
+      currentDescriptionHash: null,
+    })
+  );
+  const $applied = load(appliedHtml);
+  assert.equal($applied("button[title='Mark offer as expired']").length, 0);
+});
+
+test("JobCard keeps cached AI analysis and interview prep collapsed by default", () => {
+  const { JobCard } = loadSource<{
+    JobCard: (props: {
+      job: GroupedJob;
+      now: number;
+      currentComparedCvHash: string | null;
+      currentDescriptionHash: string | null;
+    }) => ReturnType<typeof createElement>;
+  }>("src/components/JobCard.tsx", {
+    ...baseModules,
+    react: {
+      useState: (initial: unknown) => [initial, () => {}],
+      useTransition: () => [false, (fn: () => void) => fn()],
+    },
+  });
+
+  const now = Date.parse("2026-10-23T12:00:00Z");
+  const createdAt = new Date("2026-10-22T12:00:00Z");
+  const html = renderToStaticMarkup(
+    createElement(JobCard, {
+      job: {
+        id: "analyzed-job",
+        title: "Frontend Developer",
+        company: "Acme",
+        url: "https://example.test/analyzed",
+        createdAt,
+        updatedAt: createdAt,
+        categories: [],
+        workPreferences: [],
+        sources: [],
+        relatedVariants: [],
+        applicationStatus: "INBOX",
+        appliedAt: null,
+        expiredAt: null,
+        hasDescription: true,
+        interviewPrep: {
+          id: "prep-1",
+          technicalQuestions: ["Unique cached prep question"],
+          behavioralQuestions: [],
+          talkingPoints: [],
+          questionsToAsk: [],
+          redFlags: [],
+          prepPriorities: [],
+          descriptionHash: "desc-hash",
+          comparedCvHash: "cv-hash",
+          preparedAt: createdAt,
+        },
+        analysis: {
+          id: "analysis-1",
+          summary: "Unique cached summary text",
+          requiredSkills: ["React"],
+          seniority: "Senior",
+          location: "Remote",
+          workMode: "Remote",
+          compensation: null,
+          workPreferenceDiff: null,
+          recommendedCvId: null,
+          recommendedCvLabel: null,
+          cvMatchReason: null,
+          cvMatchStrengths: [],
+          cvMatchGaps: [],
+          descriptionHash: "desc-hash",
+          comparedCvHash: "cv-hash",
+          workPreferencesHash: "pref-hash",
+          analyzedAt: createdAt,
+        },
+      },
+      now,
+      currentComparedCvHash: "cv-hash",
+      currentDescriptionHash: "desc-hash",
+    })
+  );
+
+  const $ = load(html);
+  assert.doesNotMatch($.root().text(), /Unique cached summary text/);
+  assert.doesNotMatch($.root().text(), /Unique cached prep question/);
+  assert.match($.root().text(), /AI Analysis/);
+  assert.match($.root().text(), /Prep/);
 });
 

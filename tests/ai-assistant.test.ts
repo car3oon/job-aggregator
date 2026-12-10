@@ -146,6 +146,39 @@ describe("AI Assistant Backend Library", () => {
     assert.match(res.message ?? "", /across 2 source listings/);
   });
 
+  test("updateJobStatusForAssistant reports preserved APPLIED status when expiring an applied offer", async () => {
+    const { updateJobStatusForAssistant } = loadSource<AssistantModule>("src/lib/ai-assistant.ts", {
+      ...assistantHelperMocks,
+      "@/lib/prisma": {
+        prisma: {
+          job: {
+            findMany: async () => [],
+          },
+        },
+      },
+      "@/lib/grouped-job-status": {
+        updateGroupedJobStatus: async () => ({
+          success: true,
+          updatedCount: 1,
+          title: "React Developer",
+          company: "Acme",
+          applicationStatus: "APPLIED",
+          appliedAt: new Date("2026-10-28T12:00:00Z"),
+        }),
+      },
+      "next/cache": { revalidatePath() {} },
+    });
+
+    const res = await updateJobStatusForAssistant({
+      jobId: "job-1",
+      status: "EXPIRED",
+    });
+
+    assert.equal(res.success, true);
+    assert.equal(res.job?.status, "APPLIED");
+    assert.match(res.message ?? "", /preserving APPLIED status/);
+  });
+
   test("updateJobStatusForAssistant refuses to mutate ambiguous search matches", async () => {
     let updateCalled = false;
 
