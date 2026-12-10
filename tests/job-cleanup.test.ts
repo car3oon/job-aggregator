@@ -70,7 +70,7 @@ describe("Job Cleanup", () => {
           seenCutoffs[where.applicationStatus] =
             where.applicationStatus === "EXPIRED"
               ? where.OR[0].expiredAt.lt.toISOString()
-              : where.createdAt.lt.toISOString();
+              : where.rejectedAt.lt.toISOString();
           if (where.applicationStatus === "EXPIRED") return 12;
           if (where.applicationStatus === "REJECTED") return 7;
           return 0;
@@ -123,7 +123,7 @@ describe("Job Cleanup", () => {
         },
         {
           applicationStatus: "REJECTED",
-          createdAt: { lt: "2026-12-01T00:00:00.000Z" },
+          rejectedAt: { lt: "2026-12-01T00:00:00.000Z" },
         },
       ],
     });

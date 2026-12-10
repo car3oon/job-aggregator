@@ -40,7 +40,7 @@ export type CleanupStatusWhere =
     }
   | {
       applicationStatus: "REJECTED";
-      createdAt: { lt: Date };
+      rejectedAt: { lt: Date };
     };
 
 export interface CleanupJobStore {
@@ -144,7 +144,7 @@ export function buildCleanupRuleWhere(
   }
   return {
     applicationStatus: "REJECTED",
-    createdAt: { lt: rule.cutoff },
+    rejectedAt: { lt: rule.cutoff },
   };
 }
 
