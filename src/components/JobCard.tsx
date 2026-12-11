@@ -27,7 +27,13 @@ import {
   TriangleAlert,
   Lightbulb,
   CalendarOff,
+  Pencil,
 } from "lucide-react";
+import {
+  formatAppliedDateLabel,
+  parseAppliedDateInput,
+  toAppliedDateInputValue,
+} from "@/lib/applied-date";
 import type { GroupedJob, JobAnalysisSummary, InterviewPrepSummary } from "@/lib/job-grouping";
 import {
   updateGroupedJobStatus,
@@ -548,6 +554,11 @@ export function JobCard({
   const [appliedAt, setAppliedAt] = useState<Date | string | null>(
     job.appliedAt || null,
   );
+  const [appliedDateDraft, setAppliedDateDraft] = useState<{
+    value: string;
+    max: string;
+  } | null>(null);
+  const [appliedDateError, setAppliedDateError] = useState<string | null>(null);
 
   // AI analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -586,13 +597,7 @@ export function JobCard({
     (currentPrep.comparedCvHash !== currentComparedCvHash ||
       currentPrep.descriptionHash !== prepDescriptionHash);
 
-  const appliedDateStr = appliedAt
-    ? new Intl.DateTimeFormat("en-GB", {
-        day: "numeric",
-        month: "short",
-        timeZone: "Europe/Warsaw",
-      }).format(new Date(appliedAt))
-    : null;
+  const appliedDateStr = formatAppliedDateLabel(appliedAt);
 
   const handleStatusChange = (newStatus: ApplicationStatus) => {
     const prevStatus = status;
@@ -601,12 +606,47 @@ export function JobCard({
 
     setStatus(newStatus);
     setAppliedAt(newAppliedAt);
+    setAppliedDateDraft(null);
+    setAppliedDateError(null);
 
     startTransition(async () => {
       const res = await updateGroupedJobStatus(job.id, newStatus);
       if (res?.error) {
         setStatus(prevStatus);
         setAppliedAt(prevAppliedAt);
+      }
+    });
+  };
+
+  const handleSaveAppliedDate = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!appliedDateDraft) return;
+
+    const currentNow = Date.now();
+    const parsed = parseAppliedDateInput(appliedDateDraft.value, currentNow);
+    if (!parsed.ok) {
+      setAppliedDateError(parsed.error);
+      return;
+    }
+
+    const prevAppliedAt = appliedAt;
+    const submittedDraft = appliedDateDraft;
+    setAppliedAt(parsed.date);
+    setAppliedDateDraft(null);
+    setAppliedDateError(null);
+
+    startTransition(async () => {
+      const res = await updateGroupedJobStatus(
+        job.id,
+        "APPLIED",
+        submittedDraft.value
+      );
+      if (res?.error) {
+        setAppliedAt(prevAppliedAt);
+        setAppliedDateDraft(submittedDraft);
+        setAppliedDateError(res.error);
+      } else if (res?.appliedAt) {
+        setAppliedAt(res.appliedAt);
       }
     });
   };
@@ -715,17 +755,78 @@ export function JobCard({
                 Saved
               </span>
             )}
-            {status === "APPLIED" && (
-              <span
-                className={cn(
-                  STATUS_BADGE_BASE,
-                  "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                )}
-              >
-                <Check className="w-3 h-3" />
-                Applied{appliedDateStr ? ` • ${appliedDateStr}` : ""}
-              </span>
-            )}
+            {status === "APPLIED" &&
+              (appliedDateDraft === null ? (
+                <span
+                  className={cn(
+                    STATUS_BADGE_BASE,
+                    "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                  )}
+                >
+                  <Check className="w-3 h-3" />
+                  Applied{appliedDateStr ? ` • ${appliedDateStr}` : ""}
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      const currentNow = Date.now();
+                      setAppliedDateDraft({
+                        value: toAppliedDateInputValue(appliedAt, currentNow),
+                        max: toAppliedDateInputValue(null, currentNow),
+                      });
+                      setAppliedDateError(null);
+                    }}
+                    title="Edit applied date"
+                    aria-label="Edit applied date"
+                    className="ml-0.5 inline-flex items-center justify-center rounded p-0.5 text-emerald-700/80 hover:bg-emerald-500/20 hover:text-emerald-700 dark:text-emerald-300/80 dark:hover:text-emerald-200 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Pencil className="w-2.5 h-2.5" />
+                  </button>
+                </span>
+              ) : (
+                <form
+                  onSubmit={handleSaveAppliedDate}
+                  className="inline-flex items-center gap-1"
+                >
+                  <input
+                    type="date"
+                    value={appliedDateDraft.value}
+                    max={appliedDateDraft.max}
+                    onChange={(e) => {
+                      const nextValue = e.target.value;
+                      setAppliedDateDraft((prev) =>
+                        prev ? { ...prev, value: nextValue } : null
+                      );
+                      setAppliedDateError(null);
+                    }}
+                    aria-label="Applied date"
+                    disabled={isPending}
+                    className="h-6 rounded-md border border-emerald-500/30 bg-background px-1.5 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isPending || !appliedDateDraft.value}
+                    title="Save applied date"
+                    aria-label="Save applied date"
+                    className="inline-flex h-6 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      setAppliedDateDraft(null);
+                      setAppliedDateError(null);
+                    }}
+                    title="Cancel editing applied date"
+                    aria-label="Cancel editing applied date"
+                    className="inline-flex h-6 items-center justify-center rounded-md border px-1.5 text-[11px] text-muted-foreground hover:bg-secondary cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </form>
+              ))}
             {status === "REJECTED" && (
               <span
                 className={cn(
@@ -749,6 +850,12 @@ export function JobCard({
               </span>
             )}
           </div>
+
+          {appliedDateError && (
+            <p role="alert" className="text-xs text-destructive mt-1.5">
+              {appliedDateError}
+            </p>
+          )}
 
           {job.company && (
             <p className="text-sm text-muted-foreground mt-0.5">

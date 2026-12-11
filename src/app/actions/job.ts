@@ -11,7 +11,8 @@ export type ApplicationStatus = JobApplicationStatus;
 
 async function applyGroupedJobStatus(
   jobId: string,
-  status: ApplicationStatus
+  status: ApplicationStatus,
+  appliedDate?: string | null
 ) {
   await verifyAuth();
 
@@ -20,13 +21,21 @@ async function applyGroupedJobStatus(
   }
 
   try {
-    const result = await updateGroupedJobStatusInDatabase(jobId, status);
+    const result = await updateGroupedJobStatusInDatabase(
+      jobId,
+      status,
+      appliedDate
+    );
     if (!result.success) {
       return { error: result.message ?? "Failed to update job application status." };
     }
 
     revalidatePath("/");
-    return { success: true, updatedCount: result.updatedCount };
+    return {
+      success: true,
+      updatedCount: result.updatedCount,
+      appliedAt: result.appliedAt,
+    };
   } catch {
     return { error: "Failed to update job application status." };
   }
@@ -34,16 +43,18 @@ async function applyGroupedJobStatus(
 
 export async function updateGroupedJobStatus(
   jobId: string,
-  status: ApplicationStatus
+  status: ApplicationStatus,
+  appliedDate?: string | null
 ) {
-  return applyGroupedJobStatus(jobId, status);
+  return applyGroupedJobStatus(jobId, status, appliedDate);
 }
 
 export async function updateJobApplicationStatus(
   jobId: string,
-  status: ApplicationStatus
+  status: ApplicationStatus,
+  appliedDate?: string | null
 ) {
-  return applyGroupedJobStatus(jobId, status);
+  return applyGroupedJobStatus(jobId, status, appliedDate);
 }
 
 export async function addManualJob(input: ManualJobInput) {

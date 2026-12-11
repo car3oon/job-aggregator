@@ -96,6 +96,7 @@ export interface UpdateJobStatusOptions {
   jobId?: string;
   searchQuery?: string;
   status: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
+  appliedDate?: string;
 }
 
 export async function updateJobStatusForAssistant(options: UpdateJobStatusOptions) {
@@ -164,7 +165,11 @@ export async function updateJobStatusForAssistant(options: UpdateJobStatusOption
     };
   }
 
-  const updated = await updateGroupedJobStatus(targetId, options.status);
+  const updated = await updateGroupedJobStatus(
+    targetId,
+    options.status,
+    options.appliedDate
+  );
   if (!updated.success) {
     return { success: false, message: updated.message };
   }

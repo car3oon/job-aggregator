@@ -17,14 +17,20 @@ const assistantHelperMocks = {
   "@/lib/grouped-job-status": {
     updateGroupedJobStatus: async (
       jobId: string,
-      status: "INBOX" | "SAVED" | "APPLIED" | "REJECTED"
+      status: "INBOX" | "SAVED" | "APPLIED" | "REJECTED",
+      appliedDate?: string
     ) => ({
       success: true,
       updatedCount: 1,
       title: "React Developer",
       company: "Acme",
       applicationStatus: status,
-      appliedAt: status === "APPLIED" ? new Date("2026-10-28T12:00:00Z") : null,
+      appliedAt:
+        status === "APPLIED"
+          ? appliedDate
+            ? new Date(`${appliedDate}T12:00:00Z`)
+            : new Date("2026-10-28T12:00:00Z")
+          : null,
       jobId,
     }),
   },
@@ -177,6 +183,48 @@ describe("AI Assistant Backend Library", () => {
     assert.equal(res.success, true);
     assert.equal(res.job?.status, "APPLIED");
     assert.match(res.message ?? "", /preserving APPLIED status/);
+  });
+
+  test("updateJobStatusForAssistant forwards custom appliedDate when setting APPLIED", async () => {
+    let receivedAppliedDate: string | undefined;
+    const { updateJobStatusForAssistant } = loadSource<AssistantModule>("src/lib/ai-assistant.ts", {
+      ...assistantHelperMocks,
+      "@/lib/prisma": {
+        prisma: {
+          job: {
+            findMany: async () => [],
+          },
+        },
+      },
+      "@/lib/grouped-job-status": {
+        updateGroupedJobStatus: async (
+          _jobId: string,
+          _status: string,
+          appliedDate?: string
+        ) => {
+          receivedAppliedDate = appliedDate;
+          return {
+            success: true,
+            updatedCount: 1,
+            title: "React Developer",
+            company: "Acme",
+            applicationStatus: "APPLIED",
+            appliedAt: new Date("2026-12-03T12:00:00Z"),
+          };
+        },
+      },
+      "next/cache": { revalidatePath() {} },
+    });
+
+    const res = await updateJobStatusForAssistant({
+      jobId: "job-1",
+      status: "APPLIED",
+      appliedDate: "2026-12-03",
+    });
+
+    assert.equal(res.success, true);
+    assert.equal(receivedAppliedDate, "2026-12-03");
+    assert.equal(res.job?.appliedAt, "2026-12-03T12:00:00.000Z");
   });
 
   test("updateJobStatusForAssistant refuses to mutate ambiguous search matches", async () => {
