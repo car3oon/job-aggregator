@@ -102,11 +102,12 @@ Tool usage guidelines:
       }),
 
       updateJobStatus: tool({
-        description: "Update the application status of a job offer (INBOX, SAVED, APPLIED, REJECTED, EXPIRED).",
+        description: "Update the application status of a job offer (INBOX, SAVED, APPLIED, REJECTED, EXPIRED) and optionally set a custom applied date (YYYY-MM-DD).",
         inputSchema: z.object({
           jobId: z.string().optional().describe("Unique job ID if known."),
           searchQuery: z.string().optional().describe("Company name or job title to find the offer if ID is unknown."),
           status: z.enum(["INBOX", "SAVED", "APPLIED", "REJECTED", "EXPIRED"]).describe("New status to set."),
+          appliedDate: z.string().optional().describe("Optional calendar date when the user applied (YYYY-MM-DD) when setting status to APPLIED."),
         }),
         execute: async (args) => {
           return await updateJobStatusForAssistant(args);

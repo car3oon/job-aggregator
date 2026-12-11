@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { parseAppliedDateInput } from "@/lib/applied-date";
 import {
   resolveGroupApplicationState,
   resolveGroupMemberIds,
@@ -47,7 +48,8 @@ export function buildGroupCandidateWhere(target: {
 
 export async function updateGroupedJobStatus(
   jobId: string,
-  status: JobApplicationStatus
+  status: JobApplicationStatus,
+  customAppliedAt?: string | Date | null
 ): Promise<GroupedJobStatusResult> {
   if (!jobId) {
     return { success: false, message: "Missing job ID." };
@@ -64,7 +66,22 @@ export async function updateGroupedJobStatus(
     return { success: false, message: "Invalid application status." };
   }
 
-  const appliedAt = status === "APPLIED" ? new Date() : null;
+  let appliedAt: Date | null = null;
+  if (customAppliedAt !== undefined && customAppliedAt !== null) {
+    if (status !== "APPLIED") {
+      return {
+        success: false,
+        message: "Applied date can only be set when status is APPLIED.",
+      };
+    }
+    const parsed = parseAppliedDateInput(customAppliedAt);
+    if (!parsed.ok) {
+      return { success: false, message: parsed.error };
+    }
+    appliedAt = parsed.date;
+  } else if (status === "APPLIED") {
+    appliedAt = new Date();
+  }
   const expiredAt = status === "EXPIRED" ? new Date() : null;
   const rejectedAt = status === "REJECTED" ? new Date() : null;
 

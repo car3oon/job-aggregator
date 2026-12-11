@@ -3,6 +3,11 @@ import { test } from "node:test";
 import * as jobGrouping from "../src/lib/job-grouping.ts";
 import { loadSource } from "./helpers.ts";
 
+const appliedDate = loadSource<typeof import("../src/lib/applied-date.ts")>(
+  "src/lib/applied-date.ts",
+  {}
+);
+
 type Status = "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
 
 test("updates every exact-group row atomically with shared appliedAt and expiredAt", async () => {
@@ -76,6 +81,7 @@ test("updates every exact-group row atomically with shared appliedAt and expired
         },
       },
     },
+    "@/lib/applied-date": appliedDate,
     "@/lib/job-grouping": jobGrouping,
   });
 
@@ -166,6 +172,7 @@ test("expiring a group with an APPLIED row preserves APPLIED status and appliedA
           callback(transaction),
       },
     },
+    "@/lib/applied-date": appliedDate,
     "@/lib/job-grouping": jobGrouping,
   });
 
@@ -244,6 +251,7 @@ test("old expired listing on the same portal does not prevent rejecting all acti
           callback(transaction),
       },
     },
+    "@/lib/applied-date": appliedDate,
     "@/lib/job-grouping": jobGrouping,
   });
 
@@ -308,6 +316,7 @@ test("moving a REJECTED group back to INBOX updates all REJECTED providers even 
           callback(transaction),
       },
     },
+    "@/lib/applied-date": appliedDate,
     "@/lib/job-grouping": jobGrouping,
   });
 
@@ -346,6 +355,7 @@ test("buildGroupCandidateWhere excludes EXPIRED rows with null expiredAt and ali
           }),
       },
     },
+    "@/lib/applied-date": appliedDate,
     "@/lib/job-grouping": jobGrouping,
   });
 
@@ -433,4 +443,65 @@ test("buildGroupCandidateWhere excludes EXPIRED rows with null expiredAt and ali
     applicationStatus: { not: "EXPIRED" },
   });
   assert.deepEqual(updatedIds, ["justjoin-active", "nofluff-active"]);
+});
+
+test("updateGroupedJobStatus accepts a custom YYYY-MM-DD appliedAt date and rejects invalid dates", async () => {
+  let txCount = 0;
+  let capturedData: { appliedAt?: Date | null; applicationStatus?: Status } | undefined;
+  const rows = [
+    {
+      id: "job-1",
+      title: "Frontend Engineer",
+      company: "Acme",
+      source: "JustJoinIT",
+      url: "https://justjoin.it/job-offer/1",
+      createdAt: new Date("2026-11-18T12:00:00Z"),
+      applicationStatus: "INBOX" as Status,
+      appliedAt: null as Date | null,
+      expiredAt: null as Date | null,
+    },
+  ];
+  const { updateGroupedJobStatus } = loadSource<
+    typeof import("../src/lib/grouped-job-status.ts")
+  >("src/lib/grouped-job-status.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        $transaction: async <T>(callback: (client: unknown) => Promise<T>) => {
+          txCount++;
+          return callback({
+            job: {
+              findUnique: async () => rows[0],
+              findMany: async () => rows,
+              updateMany: async ({
+                data,
+              }: {
+                data: { appliedAt?: Date | null; applicationStatus?: Status };
+              }) => {
+                capturedData = data;
+                return { count: 1 };
+              },
+            },
+          });
+        },
+      },
+    },
+    "@/lib/applied-date": appliedDate,
+    "@/lib/job-grouping": jobGrouping,
+  });
+
+  const badResult = await updateGroupedJobStatus("job-1", "APPLIED", "2026-02-30");
+  assert.equal(badResult.success, false);
+  assert.equal(txCount, 0);
+
+  const nonAppliedResult = await updateGroupedJobStatus("job-1", "SAVED", "2026-12-03");
+  assert.equal(nonAppliedResult.success, false);
+  assert.match(nonAppliedResult.message ?? "", /only be set when status is APPLIED/i);
+  assert.equal(txCount, 0);
+
+  const okResult = await updateGroupedJobStatus("job-1", "APPLIED", "2026-12-03");
+  assert.equal(okResult.success, true);
+  assert.equal(txCount, 1);
+  assert.equal(okResult.appliedAt?.toISOString(), "2026-12-03T12:00:00.000Z");
+  assert.equal(capturedData?.applicationStatus, "APPLIED");
+  assert.equal(capturedData?.appliedAt?.toISOString(), "2026-12-03T12:00:00.000Z");
 });

@@ -12,6 +12,10 @@ const { load } = require("cheerio") as typeof import("cheerio");
 const mockJobActions = {
   updateGroupedJobStatus: async () => ({ success: true }),
 };
+const appliedDateLib = loadSource<typeof import("../../src/lib/applied-date.ts")>(
+  "src/lib/applied-date.ts",
+  {}
+);
 const mockAnalysisActions = {
   analyzeJob: async () => ({ ok: false, error: "mock" }),
 };
@@ -24,6 +28,7 @@ const baseModules = {
     useTransition: () => [false, (fn: () => void) => fn()],
   },
   "@/app/actions/job": mockJobActions,
+  "@/lib/applied-date": appliedDateLib,
   "@/app/actions/jobAnalysisActions": mockAnalysisActions,
   "@/app/actions/interviewPrepActions": mockPrepActions,
   "@/lib/utils": {
@@ -538,5 +543,269 @@ test("JobCard keeps cached AI analysis and interview prep collapsed by default",
   assert.doesNotMatch($.root().text(), /Unique cached prep question/);
   assert.match($.root().text(), /AI Analysis/);
   assert.match($.root().text(), /Prep/);
+});
+
+function findByAria(
+  node: unknown,
+  label: string
+): { props: { onChange?: (e: { target: { value: string } }) => void } } | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findByAria(child, label);
+      if (found) return found;
+    }
+    return null;
+  }
+  const el = node as {
+    props?: {
+      "aria-label"?: string;
+      children?: unknown;
+      onChange?: (e: { target: { value: string } }) => void;
+    };
+  };
+  if (el.props?.["aria-label"] === label) {
+    return el as { props: { onChange?: (e: { target: { value: string } }) => void } };
+  }
+  return el.props?.children ? findByAria(el.props.children, label) : null;
+}
+
+function findFormWithDateInput(
+  node: unknown
+): { props: { onSubmit?: (e: { preventDefault: () => void }) => void } } | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findFormWithDateInput(child);
+      if (found) return found;
+    }
+    return null;
+  }
+  const el = node as {
+    type?: string;
+    props?: {
+      children?: unknown;
+      onSubmit?: (e: { preventDefault: () => void }) => void;
+    };
+  };
+  if (el.type === "form" && findByAria(el, "Applied date")) {
+    return el as { props: { onSubmit?: (e: { preventDefault: () => void }) => void } };
+  }
+  return el.props?.children ? findFormWithDateInput(el.props.children) : null;
+}
+
+function setupEditableJobCard({
+  initialClock,
+  actionImpl,
+}: {
+  initialClock: number;
+  actionImpl: (
+    jobId: string,
+    status: string,
+    appliedDate?: string | null
+  ) => Promise<{ success?: boolean; error?: string; appliedAt?: Date | null }>;
+}) {
+  let clock = initialClock;
+  class MockDate extends Date {
+    static now() {
+      return clock;
+    }
+  }
+  const states: unknown[] = [];
+  let stateIndex = 0;
+  const timedAppliedDateLib = loadSource<typeof import("../../src/lib/applied-date.ts")>(
+    "src/lib/applied-date.ts",
+    {},
+    { globals: { Date: MockDate } }
+  );
+  const { JobCard } = loadSource<{
+    JobCard: (props: {
+      job: GroupedJob;
+      now: number;
+      currentComparedCvHash: string | null;
+      currentDescriptionHash: string | null;
+    }) => ReturnType<typeof createElement>;
+  }>(
+    "src/components/JobCard.tsx",
+    {
+      ...baseModules,
+      "@/lib/applied-date": timedAppliedDateLib,
+      react: {
+        useState: (initial: unknown) => {
+          const idx = stateIndex++;
+          if (!(idx in states)) {
+            states[idx] =
+              typeof initial === "function" ? (initial as () => unknown)() : initial;
+          }
+          return [
+            states[idx],
+            (next: unknown) => {
+              states[idx] =
+                typeof next === "function"
+                  ? (next as (prev: unknown) => unknown)(states[idx])
+                  : next;
+            },
+          ];
+        },
+        useTransition: () => [false, (fn: () => void) => fn()],
+      },
+      "@/app/actions/job": {
+        updateGroupedJobStatus: actionImpl,
+      },
+    },
+    { globals: { Date: MockDate } }
+  );
+
+  return {
+    setClock(nextClock: number) {
+      clock = nextClock;
+    },
+    renderTree(props: Parameters<typeof JobCard>[0]) {
+      stateIndex = 0;
+      return JobCard(props);
+    },
+    renderHtml(props: Parameters<typeof JobCard>[0]) {
+      stateIndex = 0;
+      return load(renderToStaticMarkup(createElement(JobCard, props)));
+    },
+  };
+}
+
+test("JobCard allows editing appliedAt date inline across midnight and saves custom dates", () => {
+  const calls: Array<{ jobId: string; status: string; appliedDate?: string | null }> = [];
+  const serverNow = Date.parse("2026-12-10T20:00:00Z");
+  const appliedAt = new Date("2026-12-10T12:00:00Z");
+
+  const harness = setupEditableJobCard({
+    initialClock: Date.parse("2026-12-11T12:00:00Z"),
+    actionImpl: async (jobId, status, appliedDate) => {
+      calls.push({ jobId, status, appliedDate });
+      return { success: true };
+    },
+  });
+
+  const props = {
+    job: {
+      id: "applied-job",
+      title: "Frontend Developer",
+      company: "Acme",
+      url: "https://example.test/applied",
+      createdAt: appliedAt,
+      updatedAt: appliedAt,
+      categories: [],
+      workPreferences: [],
+      sources: [],
+      relatedVariants: [],
+      applicationStatus: "APPLIED" as const,
+      appliedAt,
+      expiredAt: null,
+      ...baseJob,
+    },
+    now: serverNow,
+    currentComparedCvHash: null,
+    currentDescriptionHash: null,
+  };
+
+  // Even though server `now` was Dec 10, live clock is Dec 11 when editor opens.
+  const tree1 = harness.renderTree(props);
+  const editBtn = findElementByTitle(tree1, "Edit applied date");
+  assert.ok(editBtn);
+  editBtn.props.onClick?.();
+
+  const $edit = harness.renderHtml(props);
+  const dateInput = $edit("input[type='date'][aria-label='Applied date']");
+  assert.equal(dateInput.length, 1);
+  assert.equal(dateInput.attr("value"), "2026-12-10");
+  assert.equal(dateInput.attr("max"), "2026-12-11");
+
+  const tree2 = harness.renderTree(props);
+  findByAria(tree2, "Applied date")?.props.onChange?.({
+    target: { value: "2026-12-11" },
+  });
+  const tree3 = harness.renderTree(props);
+  findFormWithDateInput(tree3)?.props.onSubmit?.({ preventDefault() {} });
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], {
+    jobId: "applied-job",
+    status: "APPLIED",
+    appliedDate: "2026-12-11",
+  });
+
+  const $saved = harness.renderHtml(props);
+  assert.match($saved.root().text(), /Applied • 11 Dec/);
+});
+
+test("JobCard rejects future applied dates client-side and reverts optimistic edits on server error", async () => {
+  let actionCalls = 0;
+  const serverNow = Date.parse("2026-12-11T12:00:00Z");
+  const appliedAt = new Date("2026-12-10T12:00:00Z");
+
+  const harness = setupEditableJobCard({
+    initialClock: serverNow,
+    actionImpl: async () => {
+      actionCalls++;
+      return { error: "Database write failed" };
+    },
+  });
+
+  const props = {
+    job: {
+      id: "applied-job",
+      title: "Frontend Developer",
+      company: "Acme",
+      url: "https://example.test/applied",
+      createdAt: appliedAt,
+      updatedAt: appliedAt,
+      categories: [],
+      workPreferences: [],
+      sources: [],
+      relatedVariants: [],
+      applicationStatus: "APPLIED" as const,
+      appliedAt,
+      expiredAt: null,
+      ...baseJob,
+    },
+    now: serverNow,
+    currentComparedCvHash: null,
+    currentDescriptionHash: null,
+  };
+
+  findElementByTitle(harness.renderTree(props), "Edit applied date")?.props.onClick?.();
+
+  // 1. Future date rejected client-side without calling server action
+  findByAria(harness.renderTree(props), "Applied date")?.props.onChange?.({
+    target: { value: "2026-12-12" },
+  });
+  findFormWithDateInput(harness.renderTree(props))?.props.onSubmit?.({
+    preventDefault() {},
+  });
+
+  assert.equal(actionCalls, 0);
+  const $futureErr = harness.renderHtml(props);
+  assert.match($futureErr("[role='alert']").text(), /cannot be in the future/i);
+  assert.equal($futureErr("input[type='date'][aria-label='Applied date']").length, 1);
+
+  // 2. Valid date fails on server -> reopens draft with submitted value and restores prevAppliedAt
+  findByAria(harness.renderTree(props), "Applied date")?.props.onChange?.({
+    target: { value: "2026-12-03" },
+  });
+  findFormWithDateInput(harness.renderTree(props))?.props.onSubmit?.({
+    preventDefault() {},
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(actionCalls, 1);
+  const $serverErr = harness.renderHtml(props);
+  assert.match($serverErr("[role='alert']").text(), /Database write failed/);
+  assert.equal(
+    $serverErr("input[type='date'][aria-label='Applied date']").attr("value"),
+    "2026-12-03"
+  );
+
+  // Canceling after rollback shows the restored original badge date (10 Dec)
+  findElementByTitle(harness.renderTree(props), "Cancel editing applied date")?.props.onClick?.();
+  const $restored = harness.renderHtml(props);
+  assert.match($restored.root().text(), /Applied • 10 Dec/);
 });
 

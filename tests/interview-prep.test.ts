@@ -17,6 +17,10 @@ const baseModules = {
     useTransition: () => [false, (fn: () => void) => fn()],
   },
   "@/app/actions/job": { updateGroupedJobStatus: async () => ({ success: true }) },
+  "@/lib/applied-date": loadSource<typeof import("../src/lib/applied-date.ts")>(
+    "src/lib/applied-date.ts",
+    {}
+  ),
   "@/app/actions/jobAnalysisActions": { analyzeJob: async () => ({ ok: false, error: "mock" }) },
   "@/app/actions/interviewPrepActions": { generateInterviewPrep: async () => ({ ok: false, error: "mock" }) },
   "@/lib/utils": {
