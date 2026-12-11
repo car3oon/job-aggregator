@@ -48,6 +48,8 @@ test("updates every exact-group row atomically with shared appliedAt and expired
   let transactionCount = 0;
   const transaction = {
     job: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        jobs.find((job) => job.id === where.id) ?? null,
       findMany: async () => jobs,
       updateMany: async ({
         where,
@@ -140,6 +142,8 @@ test("expiring a group with an APPLIED row preserves APPLIED status and appliedA
   let lastData: { applicationStatus: Status; appliedAt: Date | null; expiredAt: Date | null } | undefined;
   const transaction = {
     job: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        jobs.find((job) => job.id === where.id) ?? null,
       findMany: async () => jobs,
       updateMany: async ({
         where,
@@ -172,4 +176,261 @@ test("expiring a group with an APPLIED row preserves APPLIED status and appliedA
   assert.equal(lastData?.applicationStatus, "APPLIED");
   assert.equal(lastData?.appliedAt?.getTime(), appliedDate.getTime());
   assert.ok(lastData?.expiredAt instanceof Date);
+});
+
+test("old expired listing on the same portal does not prevent rejecting all active providers in a group", async () => {
+  const rows = [
+    {
+      id: "justjoin-active",
+      title: "Senior Frontend Engineer",
+      company: "Acme",
+      source: "JustJoinIT",
+      url: "https://justjoin.it/job-offer/acme-frontend-new",
+      createdAt: new Date("2026-12-01T12:00:00Z"),
+      applicationStatus: "INBOX" as Status,
+      appliedAt: null,
+      expiredAt: null as Date | null,
+    },
+    {
+      id: "nofluff-active",
+      title: "Senior Frontend Engineer",
+      company: "Acme LLC",
+      source: "NoFluffJobs",
+      url: "https://nofluffjobs.com/pl/job/acme-frontend",
+      createdAt: new Date("2026-12-01T11:00:00Z"),
+      applicationStatus: "INBOX" as Status,
+      appliedAt: null,
+      expiredAt: null as Date | null,
+    },
+    {
+      id: "justjoin-old-expired",
+      title: "Senior Frontend Engineer",
+      company: "Acme",
+      source: "JustJoinIT",
+      url: "https://justjoin.it/job-offer/acme-frontend-old",
+      createdAt: new Date("2026-10-01T12:00:00Z"),
+      applicationStatus: "EXPIRED" as Status,
+      appliedAt: null,
+      expiredAt: new Date("2026-10-15T12:00:00Z"),
+    },
+  ];
+  let updatedIds: string[] = [];
+  let capturedWhere: unknown;
+  const transaction = {
+    job: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        rows.find((row) => row.id === where.id) ?? null,
+      findMany: async ({ where }: { where?: unknown }) => {
+        capturedWhere = where;
+        return rows.slice(0, 2);
+      },
+      updateMany: async ({
+        where,
+      }: {
+        where: { id: { in: string[] } };
+      }) => {
+        updatedIds = where.id.in;
+        return { count: where.id.in.length };
+      },
+    },
+  };
+
+  const { updateGroupedJobStatus } = loadSource<
+    typeof import("../src/lib/grouped-job-status.ts")
+  >("src/lib/grouped-job-status.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        $transaction: async <T>(callback: (client: typeof transaction) => Promise<T>) =>
+          callback(transaction),
+      },
+    },
+    "@/lib/job-grouping": jobGrouping,
+  });
+
+  const result = await updateGroupedJobStatus("justjoin-active", "REJECTED");
+  assert.equal(result.success, true);
+  assert.equal(result.updatedCount, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(capturedWhere)), {
+    expiredAt: null,
+    applicationStatus: { not: "EXPIRED" },
+  });
+  assert.deepEqual(updatedIds, ["justjoin-active", "nofluff-active"]);
+});
+
+test("moving a REJECTED group back to INBOX updates all REJECTED providers even if one has expiredAt set", async () => {
+  const rows = [
+    {
+      id: "justjoin-rejected",
+      title: "Senior Frontend Engineer",
+      company: "Acme",
+      source: "JustJoinIT",
+      url: "https://justjoin.it/job-offer/acme-frontend",
+      createdAt: new Date("2026-12-01T12:00:00Z"),
+      applicationStatus: "REJECTED" as Status,
+      appliedAt: null,
+      expiredAt: null as Date | null,
+    },
+    {
+      id: "nofluff-rejected-expired",
+      title: "Senior Frontend Engineer",
+      company: "Acme LLC",
+      source: "NoFluffJobs",
+      url: "https://nofluffjobs.com/pl/job/acme-frontend",
+      createdAt: new Date("2026-12-01T11:00:00Z"),
+      applicationStatus: "REJECTED" as Status,
+      appliedAt: null,
+      expiredAt: new Date("2026-12-05T12:00:00Z"),
+    },
+  ];
+  let updatedIds: string[] = [];
+  let capturedWhere: unknown;
+  const transaction = {
+    job: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        rows.find((row) => row.id === where.id) ?? null,
+      findMany: async ({ where }: { where?: unknown }) => {
+        capturedWhere = where;
+        return rows;
+      },
+      updateMany: async ({ where }: { where: { id: { in: string[] } } }) => {
+        updatedIds = where.id.in;
+        return { count: where.id.in.length };
+      },
+    },
+  };
+
+  const { updateGroupedJobStatus } = loadSource<
+    typeof import("../src/lib/grouped-job-status.ts")
+  >("src/lib/grouped-job-status.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        $transaction: async <T>(callback: (client: typeof transaction) => Promise<T>) =>
+          callback(transaction),
+      },
+    },
+    "@/lib/job-grouping": jobGrouping,
+  });
+
+  const result = await updateGroupedJobStatus("justjoin-rejected", "INBOX");
+  assert.equal(result.success, true);
+  assert.equal(result.updatedCount, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(capturedWhere)), {
+    OR: [
+      { expiredAt: null, applicationStatus: { not: "EXPIRED" } },
+      { applicationStatus: "REJECTED" },
+    ],
+  });
+  assert.deepEqual(updatedIds, ["justjoin-rejected", "nofluff-rejected-expired"]);
+});
+
+test("buildGroupCandidateWhere excludes EXPIRED rows with null expiredAt and aligns expired INBOX/SAVED scope", async () => {
+  const { buildGroupCandidateWhere, updateGroupedJobStatus } = loadSource<
+    typeof import("../src/lib/grouped-job-status.ts")
+  >("src/lib/grouped-job-status.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        $transaction: async <T>(callback: (client: unknown) => Promise<T>) =>
+          callback({
+            job: {
+              findUnique: async ({ where }: { where: { id: string } }) =>
+                rows.find((row) => row.id === where.id) ?? null,
+              findMany: async ({ where }: { where?: unknown }) => {
+                capturedWhere = where;
+                return [rows[0], rows[2]];
+              },
+              updateMany: async ({ where }: { where: { id: { in: string[] } } }) => {
+                updatedIds = where.id.in;
+                return { count: where.id.in.length };
+              },
+            },
+          }),
+      },
+    },
+    "@/lib/job-grouping": jobGrouping,
+  });
+
+  const rows = [
+    {
+      id: "justjoin-active",
+      title: "Senior Frontend Engineer",
+      company: "Acme",
+      source: "JustJoinIT",
+      url: "https://justjoin.it/job-offer/acme-frontend-new",
+      createdAt: new Date("2026-12-01T12:00:00Z"),
+      applicationStatus: "INBOX" as Status,
+      appliedAt: null,
+      expiredAt: null as Date | null,
+    },
+    {
+      id: "justjoin-expired-null-date",
+      title: "Senior Frontend Engineer",
+      company: "Acme",
+      source: "JustJoinIT",
+      url: "https://justjoin.it/job-offer/acme-frontend-old",
+      createdAt: new Date("2026-11-01T12:00:00Z"),
+      applicationStatus: "EXPIRED" as Status,
+      appliedAt: null,
+      expiredAt: null as Date | null,
+    },
+    {
+      id: "nofluff-active",
+      title: "Senior Frontend Engineer",
+      company: "Acme LLC",
+      source: "NoFluffJobs",
+      url: "https://nofluffjobs.com/pl/job/acme-frontend",
+      createdAt: new Date("2026-12-01T11:00:00Z"),
+      applicationStatus: "INBOX" as Status,
+      appliedAt: null,
+      expiredAt: null as Date | null,
+    },
+  ];
+  let updatedIds: string[] = [];
+  let capturedWhere: unknown;
+
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        buildGroupCandidateWhere({ applicationStatus: "INBOX", expiredAt: null })
+      )
+    ),
+    { expiredAt: null, applicationStatus: { not: "EXPIRED" } }
+  );
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        buildGroupCandidateWhere({
+          applicationStatus: "SAVED",
+          expiredAt: new Date("2026-12-05T12:00:00Z"),
+        })
+      )
+    ),
+    {
+      OR: [
+        { expiredAt: null, applicationStatus: { not: "EXPIRED" } },
+        { expiredAt: { not: null }, applicationStatus: "SAVED" },
+      ],
+    }
+  );
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        buildGroupCandidateWhere({ applicationStatus: "REJECTED", expiredAt: null })
+      )
+    ),
+    {
+      OR: [
+        { expiredAt: null, applicationStatus: { not: "EXPIRED" } },
+        { applicationStatus: "REJECTED" },
+      ],
+    }
+  );
+
+  const result = await updateGroupedJobStatus("justjoin-active", "REJECTED");
+  assert.equal(result.success, true);
+  assert.equal(result.updatedCount, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(capturedWhere)), {
+    expiredAt: null,
+    applicationStatus: { not: "EXPIRED" },
+  });
+  assert.deepEqual(updatedIds, ["justjoin-active", "nofluff-active"]);
 });

@@ -16,6 +16,35 @@ export type GroupedJobStatusResult =
       appliedAt: Date | null;
     };
 
+export function buildGroupCandidateWhere(target: {
+  applicationStatus: JobApplicationStatus;
+  expiredAt: Date | null;
+}) {
+  if (target.applicationStatus === "EXPIRED") {
+    return { applicationStatus: "EXPIRED" as const };
+  }
+  if (
+    target.applicationStatus === "REJECTED" ||
+    target.applicationStatus === "APPLIED"
+  ) {
+    return {
+      OR: [
+        { expiredAt: null, applicationStatus: { not: "EXPIRED" as const } },
+        { applicationStatus: target.applicationStatus },
+      ],
+    };
+  }
+  if (target.expiredAt === null) {
+    return { expiredAt: null, applicationStatus: { not: "EXPIRED" as const } };
+  }
+  return {
+    OR: [
+      { expiredAt: null, applicationStatus: { not: "EXPIRED" as const } },
+      { expiredAt: { not: null }, applicationStatus: target.applicationStatus },
+    ],
+  };
+}
+
 export async function updateGroupedJobStatus(
   jobId: string,
   status: JobApplicationStatus
@@ -40,64 +69,64 @@ export async function updateGroupedJobStatus(
   const rejectedAt = status === "REJECTED" ? new Date() : null;
 
   return prisma.$transaction(async (transaction): Promise<GroupedJobStatusResult> => {
-    if (typeof transaction.job.findUnique === "function") {
-      const target = await transaction.job.findUnique({
-        where: { id: jobId },
-        select: {
-          id: true,
-          title: true,
-          company: true,
-          source: true,
-          url: true,
-          createdAt: true,
-          applicationStatus: true,
-          appliedAt: true,
+    const target = await transaction.job.findUnique({
+      where: { id: jobId },
+      select: {
+        id: true,
+        title: true,
+        company: true,
+        source: true,
+        url: true,
+        createdAt: true,
+        expiredAt: true,
+        applicationStatus: true,
+        appliedAt: true,
+      },
+    });
+
+    if (!target) {
+      return {
+        success: false as const,
+        message: "The job offer could not be found.",
+      };
+    }
+
+    // Offers without a company are never grouped with other portal listings
+    if (!target.company) {
+      const preserveApplied =
+        status === "EXPIRED" && target.applicationStatus === "APPLIED";
+      const effectiveStatus = preserveApplied ? "APPLIED" : status;
+      const effectiveAppliedAt = preserveApplied ? target.appliedAt : appliedAt;
+
+      const updated = await transaction.job.updateMany({
+        where: { id: target.id },
+        data: {
+          applicationStatus: effectiveStatus,
+          appliedAt: effectiveAppliedAt,
+          expiredAt,
+          rejectedAt,
         },
       });
 
-      if (!target) {
+      if (updated.count === 0) {
         return {
           success: false as const,
-          message: "The job offer could not be found.",
+          message: "No job offers were updated.",
         };
       }
 
-      // Offers without a company are never grouped with other portal listings
-      if (!target.company) {
-        const preserveApplied =
-          status === "EXPIRED" && target.applicationStatus === "APPLIED";
-        const effectiveStatus = preserveApplied ? "APPLIED" : status;
-        const effectiveAppliedAt = preserveApplied ? target.appliedAt : appliedAt;
-
-        const updated = await transaction.job.updateMany({
-          where: { id: target.id },
-          data: {
-            applicationStatus: effectiveStatus,
-            appliedAt: effectiveAppliedAt,
-            expiredAt,
-            rejectedAt,
-          },
-        });
-
-        if (updated.count === 0) {
-          return {
-            success: false as const,
-            message: "No job offers were updated.",
-          };
-        }
-
-        return {
-          success: true as const,
-          updatedCount: updated.count,
-          title: target.title,
-          company: target.company,
-          applicationStatus: effectiveStatus,
-          appliedAt: effectiveAppliedAt,
-        };
-      }
+      return {
+        success: true as const,
+        updatedCount: updated.count,
+        title: target.title,
+        company: target.company,
+        applicationStatus: effectiveStatus,
+        appliedAt: effectiveAppliedAt,
+      };
     }
 
-    const allJobs = await transaction.job.findMany({
+    const candidateJobs = await transaction.job.findMany({
+      where: buildGroupCandidateWhere(target),
       select: {
         id: true,
         title: true,
@@ -109,18 +138,10 @@ export async function updateGroupedJobStatus(
         appliedAt: true,
       },
     });
-    const target = allJobs.find((job) => job.id === jobId);
 
-    if (!target) {
-      return {
-        success: false as const,
-        message: "The job offer could not be found.",
-      };
-    }
-
-    const memberIds = resolveGroupMemberIds(allJobs, target);
+    const memberIds = resolveGroupMemberIds(candidateJobs, target);
     const memberIdSet = new Set(memberIds);
-    const memberRows = allJobs.filter((job) => memberIdSet.has(job.id));
+    const memberRows = candidateJobs.filter((job) => memberIdSet.has(job.id));
     const groupState = resolveGroupApplicationState(memberRows);
     // Preserve APPLIED history when expiring an applied group (matching scraper behavior)
     const preserveApplied =
