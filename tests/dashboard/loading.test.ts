@@ -28,10 +28,21 @@ function findBoundary(node: unknown, suspense: symbol): Element | undefined {
 }
 
 function fixture() {
-  const metadata = deferred<{ id: string; slug: string; name: string; keywords: string[]; excluded: string[]; _count: { jobs: number } }[]>();
+  const metadata = deferred<{ id: string; slug: string; name: string; keywords: string[]; excluded: string[] }[]>();
+  const inboxJobs = deferred<{
+    id: string;
+    title: string;
+    company: string | null;
+    url: string;
+    source: string;
+    createdAt: Date;
+    updatedAt: Date;
+    categories: { id: string }[];
+  }[]>();
   const jobs = deferred<unknown[]>();
   const reads: string[] = [];
   let jobQuery: unknown;
+  let inboxJobQuery: unknown;
   let categoryQuery: unknown;
   const suspense = Symbol("Suspense");
   const jsx = (type: unknown, props: Element["props"], key?: string) => ({ type, props, key });
@@ -42,7 +53,23 @@ function fixture() {
       workPreference: { findMany: async () => { reads.push("preferences"); return []; } },
       scraperUrl: { findMany: async () => { reads.push("sources"); return []; } },
       cvVersion: { findMany: async () => [] },
-      job: { findMany: (query: unknown) => { reads.push("jobs"); jobQuery = query; return jobs.promise; } },
+      job: {
+        findMany: (query: Record<string, unknown>) => {
+          const select = query.select as Record<string, unknown> | undefined;
+          const include = query.include as Record<string, unknown> | undefined;
+          if (select?.categories) {
+            reads.push("inboxJobs");
+            inboxJobQuery = query;
+            return inboxJobs.promise;
+          }
+          if (include?.categories) {
+            reads.push("jobs");
+            jobQuery = query;
+            return jobs.promise;
+          }
+          throw new Error(`Unexpected prisma.job.findMany query shape: ${JSON.stringify(query)}`);
+        },
+      },
     } },
     "@/lib/cv-hash": {
       computeComparedCvHash: () => null,
@@ -59,13 +86,13 @@ function fixture() {
     "@/lib/scraper-grouping": { groupScraperUrlsByPortal: () => [] },
     "@/components/Pagination": { Pagination: () => null },
   }).default;
-  return { home, metadata, jobs, reads, suspense, jobQuery: () => jobQuery, categoryQuery: () => categoryQuery };
+  return { home, metadata, inboxJobs, jobs, reads, suspense, jobQuery: () => jobQuery, inboxJobQuery: () => inboxJobQuery, categoryQuery: () => categoryQuery };
 }
 
 describe("Dashboard loading", () => {
   test("loading covers pending sidebar data, then keeps the sidebar available while offers load", async (t) => {
     const context = fixture();
-    t.after(() => { context.metadata.resolve([]); context.jobs.resolve([]); });
+    t.after(() => { context.metadata.resolve([]); context.inboxJobs.resolve([]); context.jobs.resolve([]); });
     let shell: Element | undefined;
     const response = context.home({ searchParams: Promise.resolve({ category: "react" }) });
     void response.then(result => { shell = result; });
@@ -79,12 +106,26 @@ describe("Dashboard loading", () => {
     const pendingDashboard = render(shell.props.children as Element).then(result => { dashboardReady = true; return result; });
     await setImmediate();
     assert.equal(dashboardReady, false);
-    assert.deepEqual(context.reads, ["categories", "preferences", "sources"]);
-    context.metadata.resolve([{ id: "react-id", slug: "react", name: "React", keywords: [], excluded: [], _count: { jobs: 1 } }]);
+    assert.deepEqual(context.reads, ["categories", "inboxJobs", "preferences", "sources"]);
+    const now = new Date("2026-12-15T10:00:00.000Z");
+    context.metadata.resolve([{ id: "react-id", slug: "react", name: "React", keywords: [], excluded: [] }]);
+    context.inboxJobs.resolve([
+      {
+        id: "job-1",
+        title: "React Developer",
+        company: "Acme Corp",
+        url: "https://justjoin.it/offers/acme-react",
+        source: "JustJoinIT",
+        createdAt: now,
+        updatedAt: now,
+        categories: [{ id: "react-id" }],
+      },
+    ]);
     const dashboard = await pendingDashboard;
     assert.equal(dashboard.type, "div");
     assert.deepEqual(JSON.parse(JSON.stringify(context.jobQuery())).where, { categories: { some: { id: "react-id" } }, applicationStatus: "INBOX", expiredAt: null });
-    assert.deepEqual(JSON.parse(JSON.stringify(context.categoryQuery())).include._count.select.jobs.where, { expiredAt: null });
+    assert.deepEqual(JSON.parse(JSON.stringify(context.inboxJobQuery())).where, { applicationStatus: "INBOX", expiredAt: null, categories: { some: {} } });
+    assert.equal((context.categoryQuery() as Record<string, unknown>).include, undefined);
     const offersBoundary = findBoundary(dashboard, context.suspense);
     assert.ok(offersBoundary?.props.fallback);
 
@@ -115,6 +156,7 @@ describe("Dashboard loading", () => {
     const shell = await context.home({ searchParams: Promise.resolve({}) });
     const pending = render(shell.props.children as Element);
     context.metadata.resolve([]);
+    context.inboxJobs.resolve([]);
     await pending;
     context.jobs.resolve([]);
     assert.deepEqual(JSON.parse(JSON.stringify(context.jobQuery())).where, { applicationStatus: "INBOX", expiredAt: null });
@@ -131,6 +173,7 @@ describe("Dashboard loading", () => {
       const shell = await context.home({ searchParams: Promise.resolve({ status }) });
       const pending = render(shell.props.children as Element);
       context.metadata.resolve([]);
+      context.inboxJobs.resolve([]);
       await pending;
       context.jobs.resolve([]);
       assert.deepEqual(JSON.parse(JSON.stringify(context.jobQuery())).where, expected);

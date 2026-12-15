@@ -233,7 +233,7 @@ describe("Authentication and access control", () => {
     await assistantSettings();
     await cvSettings();
     await history();
-    assert.equal(reads, 9);
+    assert.equal(reads, 10);
     assert.equal(proxy(request(valid, "/settings")), "allowed");
     assert.equal(proxy(request(valid, "/settings/categories")), "allowed");
     assert.equal(proxy(request(valid, "/login")), "redirected");
