@@ -52,9 +52,19 @@ describe("Dashboard Search", () => {
           scraperUrl: { findMany: async () => [] },
           cvVersion: { findMany: async () => [] },
           job: {
-            findMany: async (args: { where: Record<string, unknown> }) => {
-              capturedWhere = args.where;
-              return [];
+            findMany: async (args: {
+              where: Record<string, unknown>;
+              select?: Record<string, unknown>;
+              include?: Record<string, unknown>;
+            }) => {
+              if (args.select?.categories) {
+                return [];
+              }
+              if (args.include?.categories) {
+                capturedWhere = args.where;
+                return [];
+              }
+              throw new Error(`Unexpected prisma.job.findMany query shape: ${JSON.stringify(args)}`);
             },
           },
         },

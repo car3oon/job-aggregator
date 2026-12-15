@@ -22,7 +22,7 @@ import { DashboardSearch } from "@/components/DashboardSearch";
 import { buildDashboardUrl, buildJobSearchWhere, normalizeSearchQuery } from "@/lib/dashboard-search";
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
-import { groupJobs } from "@/lib/job-grouping";
+import { groupJobs, type MinimalJob } from "@/lib/job-grouping";
 import {
   computeComparedCvHash,
   computeWorkPreferencesHash,
@@ -144,14 +144,24 @@ async function Dashboard({
   currentPage: number;
   currentQuery: string;
 }) {
-  const [categories, workPreferences, scraperUrls, cvVersions] = await Promise.all([
+  const [categories, inboxJobs, workPreferences, scraperUrls, cvVersions] = await Promise.all([
     prisma.category.findMany({
       orderBy: { name: "asc" },
-      include: {
-        _count: {
-          select: { jobs: { where: { expiredAt: null } } }
-        }
-      }
+    }),
+    prisma.job.findMany({
+      where: { applicationStatus: "INBOX", expiredAt: null, categories: { some: {} } },
+      select: {
+        id: true,
+        title: true,
+        company: true,
+        url: true,
+        source: true,
+        createdAt: true,
+        updatedAt: true,
+        categories: {
+          select: { id: true },
+        },
+      },
     }),
     prisma.workPreference.findMany({
       orderBy: { name: "asc" },
@@ -170,6 +180,28 @@ async function Dashboard({
       .filter((workPreference) => workPreference.isActive)
       .map((workPreference) => workPreference.name)
   );
+
+  // Partition active INBOX offers by category once in memory to avoid duplicating multi-category rows in SQL.
+  const inboxJobsByCategoryId = new Map<string, MinimalJob[]>();
+  for (const job of inboxJobs) {
+    const minimalJob: MinimalJob = {
+      id: job.id,
+      title: job.title,
+      company: job.company,
+      url: job.url,
+      source: job.source,
+      createdAt: job.createdAt,
+      updatedAt: job.updatedAt,
+    };
+    for (const cat of job.categories) {
+      const bucket = inboxJobsByCategoryId.get(cat.id);
+      if (bucket) {
+        bucket.push(minimalJob);
+      } else {
+        inboxJobsByCategoryId.set(cat.id, [minimalJob]);
+      }
+    }
+  }
 
   const activeCategory = currentCategorySlug
     ? categories.find((c) => c.slug === currentCategorySlug)
@@ -274,9 +306,14 @@ async function Dashboard({
         </div>
 
         <div>
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">
-            Categories
-          </h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+              Categories
+            </h3>
+            <span className="text-[11px] text-muted-foreground/80 font-medium">
+              Inbox counts
+            </span>
+          </div>
           <div className="space-y-2">
             {categories.length === 0 ? (
               <p className="text-sm text-muted-foreground italic px-2">
@@ -285,6 +322,8 @@ async function Dashboard({
             ) : (
               categories.map((cat) => {
                 const isActive = cat.slug === currentCategorySlug;
+                const categoryInboxJobs = inboxJobsByCategoryId.get(cat.id);
+                const inboxCount = categoryInboxJobs ? groupJobs(categoryInboxJobs).length : 0;
                 return (
                   <Link
                     key={cat.id}
@@ -302,8 +341,12 @@ async function Dashboard({
                     <div className="flex items-center gap-2 font-medium text-sm">
                       <Hash className={`h-4 w-4 shrink-0 ${isActive ? "text-primary-foreground/80" : "text-muted-foreground"}`} />
                       <span className="truncate flex-1">{cat.name}</span>
-                      <span className={`ml-auto text-[10px] py-0.5 px-2 rounded-full font-bold ${isActive ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/10 text-primary"}`}>
-                        {cat._count.jobs}
+                      <span
+                        title={`${inboxCount} grouped Inbox ${inboxCount === 1 ? "offer" : "offers"}`}
+                        className={`ml-auto text-[10px] py-0.5 px-2 rounded-full font-bold ${isActive ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/10 text-primary"}`}
+                      >
+                        {inboxCount}
+                        <span className="sr-only"> grouped Inbox {inboxCount === 1 ? "offer" : "offers"}</span>
                       </span>
                     </div>
                     {cat.keywords.length > 0 && (
