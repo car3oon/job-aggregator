@@ -19,8 +19,20 @@ import { RunScraperButton } from "@/components/RunScraperButton";
 import { Suspense } from "react";
 import { DashboardSkeleton, JobListSkeleton } from "@/components/DashboardSkeleton";
 import { DashboardSearch } from "@/components/DashboardSearch";
-import { buildDashboardUrl, buildJobSearchWhere, normalizeSearchQuery } from "@/lib/dashboard-search";
-import { JobCard } from "@/components/JobCard";
+import { DashboardFilters } from "@/components/DashboardFilters";
+import {
+  buildDashboardUrl,
+  buildJobSearchWhere,
+  collectAvailableSources,
+  filterGroupedJobs,
+  normalizeFilterParam,
+  normalizeSearchQuery,
+  normalizeSortForStatus,
+  normalizeSortOption,
+  sortGroupedJobs,
+  type DashboardSortOption,
+} from "@/lib/dashboard-search";
+import { BulkJobList } from "@/components/BulkJobList";
 import { Pagination } from "@/components/Pagination";
 import { groupJobs, type MinimalJob } from "@/lib/job-grouping";
 import {
@@ -77,7 +89,15 @@ const ITEMS_PER_PAGE = 20;
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; status?: string; page?: string; q?: string }>;
+  searchParams: Promise<{
+    category?: string;
+    status?: string;
+    page?: string;
+    q?: string;
+    pref?: string;
+    source?: string;
+    sort?: string;
+  }>;
 }) {
   const isLoggedIn = await isAuthenticated();
 
@@ -117,9 +137,15 @@ export default async function Home({
     : "inbox";
   const currentPage = Math.max(1, parseInt(params.page || "1", 10) || 1);
   const currentQuery = normalizeSearchQuery(params.q);
+  const currentPref = normalizeFilterParam(params.pref);
+  const currentSource = normalizeFilterParam(params.source);
+  const currentSort = normalizeSortForStatus(
+    normalizeSortOption(params.sort),
+    currentStatus,
+  );
 
   const categoryPart = currentCategorySlug ? `category:${currentCategorySlug}` : "all";
-  const suspenseKey = `${categoryPart}:status:${currentStatus}:page:${currentPage}`;
+  const suspenseKey = `${categoryPart}:status:${currentStatus}:q:${currentQuery}:pref:${currentPref}:source:${currentSource}:sort:${currentSort}:page:${currentPage}`;
 
   return (
     <Suspense key={suspenseKey} fallback={<DashboardSkeleton />}>
@@ -128,6 +154,9 @@ export default async function Home({
         currentStatus={currentStatus}
         currentPage={currentPage}
         currentQuery={currentQuery}
+        currentPref={currentPref}
+        currentSource={currentSource}
+        currentSort={currentSort}
       />
     </Suspense>
   );
@@ -138,11 +167,17 @@ async function Dashboard({
   currentStatus,
   currentPage,
   currentQuery,
+  currentPref,
+  currentSource,
+  currentSort,
 }: {
   currentCategorySlug?: string;
   currentStatus: string;
   currentPage: number;
   currentQuery: string;
+  currentPref: string;
+  currentSource: string;
+  currentSort: DashboardSortOption;
 }) {
   const [categories, inboxJobs, workPreferences, scraperUrls, cvVersions] = await Promise.all([
     prisma.category.findMany({
@@ -202,6 +237,10 @@ async function Dashboard({
       }
     }
   }
+
+  const filterWorkPreferences = workPreferences
+    .filter((wp) => wp.isActive || wp.id === currentPref)
+    .map((wp) => ({ id: wp.id, name: wp.name }));
 
   const activeCategory = currentCategorySlug
     ? categories.find((c) => c.slug === currentCategorySlug)
@@ -331,6 +370,9 @@ async function Dashboard({
                       category: cat.slug,
                       status: currentStatus,
                       q: currentQuery,
+                      pref: currentPref,
+                      source: currentSource,
+                      sort: currentSort,
                     })}
                     className={`flex flex-col gap-1 px-3 py-2.5 rounded-md transition-colors border shadow-sm ${
                       isActive 
@@ -457,7 +499,15 @@ async function Dashboard({
               {activeCategory ? `Job Board: ${activeCategory.name}` : "Job Board: All"}
             </h1>
             {activeCategory && (
-              <Link href={buildDashboardUrl({ status: currentStatus, q: currentQuery })}>
+              <Link
+                href={buildDashboardUrl({
+                  status: currentStatus,
+                  q: currentQuery,
+                  pref: currentPref,
+                  source: currentSource,
+                  sort: currentSort,
+                })}
+              >
                 <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
                   <XCircle className="h-4 w-4 mr-2" />
                   Clear filter
@@ -479,6 +529,9 @@ async function Dashboard({
                       category: currentCategorySlug,
                       status: tab.id,
                       q: currentQuery,
+                      pref: currentPref,
+                      source: currentSource,
+                      sort: normalizeSortForStatus(currentSort, tab.id),
                     })}
                     className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all ${
                       isActive
@@ -497,17 +550,27 @@ async function Dashboard({
               initialQuery={currentQuery}
               currentCategory={currentCategorySlug}
               currentStatus={currentStatus}
+              currentPref={currentPref}
+              currentSource={currentSource}
+              currentSort={currentSort}
             />
           </div>
         </div>
 
-        <Suspense key={`${currentCategorySlug || "all"}:${currentStatus}:${currentQuery}:${currentPage}`} fallback={<JobListSkeleton />}>
+        <Suspense
+          key={`${currentCategorySlug || "all"}:${currentStatus}:${currentQuery}:${currentPref}:${currentSource}:${currentSort}:${currentPage}`}
+          fallback={<JobListSkeleton />}
+        >
           <JobList
             jobsPromise={jobsPromise}
+            workPreferences={filterWorkPreferences}
             currentPage={currentPage}
             currentCategorySlug={currentCategorySlug}
             currentStatus={currentStatus}
             currentQuery={currentQuery}
+            currentPref={currentPref}
+            currentSource={currentSource}
+            currentSort={currentSort}
             currentComparedCvHash={currentComparedCvHash}
             currentWorkPreferencesHash={currentWorkPreferencesHash}
           />
@@ -519,18 +582,26 @@ async function Dashboard({
 
 async function JobList({
   jobsPromise,
+  workPreferences,
   currentPage,
   currentCategorySlug,
   currentStatus,
   currentQuery,
+  currentPref,
+  currentSource,
+  currentSort,
   currentComparedCvHash,
   currentWorkPreferencesHash,
 }: {
   jobsPromise: Promise<JobWithRelations[]>;
+  workPreferences: { id: string; name: string }[];
   currentPage: number;
   currentCategorySlug?: string;
   currentStatus: string;
   currentQuery: string;
+  currentPref: string;
+  currentSource: string;
+  currentSort: DashboardSortOption;
   currentComparedCvHash: string | null;
   currentWorkPreferencesHash: string | null;
 }) {
@@ -545,8 +616,17 @@ async function JobList({
         }
       : null,
   }));
-  const groupedJobs = groupJobs(jobsWithMappedAnalysis);
-  const descriptionHashes = new Map(
+  const allGroupedJobs = groupJobs(jobsWithMappedAnalysis);
+  const availableSources = collectAvailableSources(allGroupedJobs, currentSource);
+  const filteredJobs = filterGroupedJobs(allGroupedJobs, {
+    pref: currentPref,
+    source: currentSource,
+  });
+  const groupedJobs = sortGroupedJobs(filteredJobs, {
+    status: currentStatus,
+    sort: currentSort,
+  });
+  const descriptionHashes = Object.fromEntries(
     jobs.map((job) => [
       job.id,
       job.description?.trim() ? sha256(job.description.trim()) : null,
@@ -555,16 +635,49 @@ async function JobList({
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
 
+  const shouldRenderFilters =
+    allGroupedJobs.length > 0 ||
+    Boolean(currentPref || currentSource || currentSort !== "default");
+
+  const wrapWithFilters = (content: React.ReactNode) =>
+    shouldRenderFilters ? (
+      <div className="space-y-4">
+        <DashboardFilters
+          workPreferences={workPreferences}
+          sources={availableSources}
+          currentCategory={currentCategorySlug}
+          currentStatus={currentStatus}
+          currentQuery={currentQuery}
+          currentPref={currentPref}
+          currentSource={currentSource}
+          currentSort={currentSort}
+        />
+        {content}
+      </div>
+    ) : (
+      content
+    );
+
   if (groupedJobs.length === 0) {
-    if (currentQuery) {
-      return (
+    if (currentQuery || currentPref || currentSource) {
+      return wrapWithFilters(
         <div className="bg-card border rounded-xl p-12 text-center shadow-sm">
           <h3 className="text-xl font-semibold mb-2">No matching jobs found</h3>
           <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-            No offers matched &quot;{currentQuery}&quot; in this view. Try another keyword or clear your search.
+            {currentQuery
+              ? `No offers matched "${currentQuery}" with your active filters in this view.`
+              : "No offers matched the active filters in this view. Try clearing your filters."}
           </p>
-          <Link href={buildDashboardUrl({ category: currentCategorySlug, status: currentStatus })}>
-            <Button variant="outline">Clear search</Button>
+          <Link
+            href={buildDashboardUrl({
+              category: currentCategorySlug,
+              status: currentStatus,
+              sort: currentSort,
+            })}
+          >
+            <Button variant="outline">
+              {currentQuery ? "Clear search & filters" : "Clear filters"}
+            </Button>
           </Link>
         </div>
       );
@@ -646,22 +759,16 @@ async function JobList({
   const startIndex = (validPage - 1) * ITEMS_PER_PAGE;
   const paginatedJobs = groupedJobs.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
-  return (
+  return wrapWithFilters(
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4">
-        {paginatedJobs.map((job) => (
-          <JobCard
-            key={job.id}
-            job={job}
-            now={now}
-            currentComparedCvHash={currentComparedCvHash}
-            currentWorkPreferencesHash={currentWorkPreferencesHash}
-            currentDescriptionHash={descriptionHashes.get(job.descriptionJobId ?? job.id) ?? null}
-            currentAnalysisDescriptionHash={descriptionHashes.get(job.analysisJobId ?? job.descriptionJobId ?? job.id) ?? null}
-            currentPrepDescriptionHash={descriptionHashes.get(job.prepJobId ?? job.descriptionJobId ?? job.id) ?? null}
-          />
-        ))}
-      </div>
+      <BulkJobList
+        jobs={paginatedJobs}
+        now={now}
+        currentComparedCvHash={currentComparedCvHash}
+        currentWorkPreferencesHash={currentWorkPreferencesHash}
+        descriptionHashes={descriptionHashes}
+        currentStatus={currentStatus}
+      />
 
       {/* Reusable Pagination Component */}
       <Pagination
@@ -676,6 +783,9 @@ async function JobList({
             status: currentStatus,
             page: targetPage,
             q: currentQuery,
+            pref: currentPref,
+            source: currentSource,
+            sort: currentSort,
           })
         }
       />

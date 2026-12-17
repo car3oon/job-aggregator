@@ -7,6 +7,7 @@ import {
   buildDashboardUrl,
   MAX_DASHBOARD_SEARCH_LENGTH,
   normalizeSearchQuery,
+  type DashboardSortOption,
 } from "@/lib/dashboard-search";
 import { Input } from "@/components/ui/input";
 
@@ -14,10 +15,16 @@ export function DashboardSearch({
   initialQuery,
   currentCategory,
   currentStatus,
+  currentPref,
+  currentSource,
+  currentSort,
 }: {
   initialQuery: string;
   currentCategory?: string;
   currentStatus: string;
+  currentPref?: string;
+  currentSource?: string;
+  currentSort?: DashboardSortOption;
 }) {
   const router = useRouter();
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
@@ -44,6 +51,9 @@ export function DashboardSearch({
           category: currentCategory,
           status: currentStatus,
           q: normalized,
+          pref: currentPref,
+          source: currentSource,
+          sort: currentSort,
         }),
         { scroll: false }
       );
@@ -54,7 +64,7 @@ export function DashboardSearch({
         clearTimeout(timerRef.current);
       }
     };
-  }, [value, initialQuery, currentCategory, currentStatus, router]);
+  }, [value, initialQuery, currentCategory, currentStatus, currentPref, currentSource, currentSort, router]);
 
   const navigateNow = (nextQuery: string) => {
     if (timerRef.current) {
@@ -66,6 +76,9 @@ export function DashboardSearch({
         category: currentCategory,
         status: currentStatus,
         q: nextQuery,
+        pref: currentPref,
+        source: currentSource,
+        sort: currentSort,
       })
     );
   };
