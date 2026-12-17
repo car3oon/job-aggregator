@@ -93,6 +93,7 @@ describe("Authentication and access control", () => {
       "@/lib/auth": context.auth,
       "@/lib/grouped-job-status": {
         updateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
+        bulkUpdateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
       },
       "@/lib/manual-job": { validateManualJobInput: () => ({ ok: false, error: "invalid" }) },
       "@/lib/job-source": { MAX_JOB_DESCRIPTION_LENGTH: 100_000 },
@@ -125,6 +126,7 @@ describe("Authentication and access control", () => {
       scraper: { triggerScraperAction: [] },
       job: {
         updateJobApplicationStatus: ["id", "APPLIED"],
+        bulkUpdateGroupedJobStatus: [["id-1", "id-2"], "REJECTED"],
         addManualJob: [{ title: "Dev", url: "https://linkedin.com/jobs/1", description: "Desc", categoryIds: [], workPreferenceIds: [] }],
       },
       cleanup: {
@@ -153,6 +155,7 @@ describe("Authentication and access control", () => {
       "@/lib/auth": context.auth,
       "@/lib/grouped-job-status": {
         updateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
+        bulkUpdateGroupedJobStatus: async () => ({ success: true, updatedCount: 1 }),
       },
       "@/lib/prisma": { prisma: {
         category: { findMany }, workPreference: { findMany }, scraperUrl: { findMany }, cvVersion: { findMany }, job: { findMany }, scrapeHistory: { findMany },
@@ -163,6 +166,7 @@ describe("Authentication and access control", () => {
       "@/components/ui/button": {}, "@/components/RunScraperButton": {}, "@/lib/utils": {},
       "@/components/DashboardSkeleton": {},
       "@/components/DashboardSearch": { DashboardSearch: () => null },
+      "@/components/DashboardFilters": { DashboardFilters: () => null },
       "@/lib/dashboard-search": loadSource("src/lib/dashboard-search.ts", {}),
       "@/components/SettingsTabs": {},
       "@/components/SettingsNav": {},
@@ -171,6 +175,7 @@ describe("Authentication and access control", () => {
       "@/components/WorkPreferencesManager": {}, "@/components/ui/tabs": {},
       "@/components/HistoryTable": {},
       "@/components/JobCard": { JobCard: () => null },
+      "@/components/BulkJobList": { BulkJobList: () => null },
       "@/lib/job-grouping": { groupJobs: (jobs: unknown[]) => jobs },
       "@/lib/scraper-grouping": { groupScraperUrlsByPortal: () => [] },
       "@/components/Pagination": { Pagination: () => null },

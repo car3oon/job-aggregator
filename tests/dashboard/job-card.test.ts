@@ -31,6 +31,7 @@ const baseModules = {
   "@/lib/applied-date": appliedDateLib,
   "@/app/actions/jobAnalysisActions": mockAnalysisActions,
   "@/app/actions/interviewPrepActions": mockPrepActions,
+  "@/components/ui/toast": { toast: { add: () => "" } },
   "@/lib/utils": {
     cn: (...args: unknown[]) =>
       args

@@ -14,6 +14,7 @@ export interface RelatedJobVariant {
   categories: { id: string; name: string; slug: string }[];
   applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt?: Date | null;
+  rejectedAt?: Date | null;
 }
 
 export interface JobAnalysisSummary {
@@ -62,6 +63,7 @@ export interface MinimalJob {
   workPreferences?: { id: string; name: string }[];
   applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt?: Date | null;
+  rejectedAt?: Date | null;
   expiredAt?: Date | null;
   analysis?: JobAnalysisSummary | null;
   interviewPrep?: InterviewPrepSummary | null;
@@ -80,6 +82,7 @@ export interface GroupedJob {
   relatedVariants: RelatedJobVariant[];
   applicationStatus: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt: Date | null;
+  rejectedAt?: Date | null;
   expiredAt?: Date | null;
   /** True when the primary job or a sibling has a non-empty stored description. */
   hasDescription: boolean;
@@ -251,9 +254,10 @@ export function resolveGroupApplicationState(
   jobs: Array<{
     applicationStatus?: JobApplicationStatus;
     appliedAt?: Date | null;
+    rejectedAt?: Date | null;
     createdAt?: Date | string;
   }>
-): { applicationStatus: JobApplicationStatus; appliedAt: Date | null } {
+): { applicationStatus: JobApplicationStatus; appliedAt: Date | null; rejectedAt: Date | null } {
   const getTimestamp = (job: { createdAt?: Date | string }) =>
     job.createdAt ? new Date(job.createdAt).getTime() : 0;
 
@@ -286,6 +290,11 @@ export function resolveGroupApplicationState(
       ? new Date(appliedItem.appliedAt)
       : primary?.appliedAt
         ? new Date(primary.appliedAt)
+        : null,
+    rejectedAt: rejectedItem?.rejectedAt
+      ? new Date(rejectedItem.rejectedAt)
+      : primary?.rejectedAt
+        ? new Date(primary.rejectedAt)
         : null,
   };
 }
@@ -351,7 +360,7 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
       }
     }
 
-    const { applicationStatus, appliedAt } =
+    const { applicationStatus, appliedAt, rejectedAt } =
       resolveGroupApplicationState(items);
 
     // Analysis and interview prep are 1:1 on individual Job rows, but a group
@@ -377,6 +386,7 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
       relatedVariants: [],
       applicationStatus,
       appliedAt,
+      rejectedAt,
       expiredAt: items.every((item) => Boolean(item.expiredAt))
         ? new Date(primary.expiredAt!)
         : null,
@@ -450,6 +460,7 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
         categories: job.categories,
         applicationStatus: job.applicationStatus,
         appliedAt: job.appliedAt,
+        rejectedAt: job.rejectedAt,
       });
     } else {
       finalGrouped.push(job);
