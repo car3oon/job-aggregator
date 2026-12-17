@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { verifyAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { updateGroupedJobStatus as updateGroupedJobStatusInDatabase } from "@/lib/grouped-job-status";
+import {
+  bulkUpdateGroupedJobStatus as bulkUpdateGroupedJobStatusInDatabase,
+  updateGroupedJobStatus as updateGroupedJobStatusInDatabase,
+  type CustomStatusTimestamps,
+} from "@/lib/grouped-job-status";
 import type { JobApplicationStatus } from "@/lib/job-grouping";
 import { validateManualJobInput, type ManualJobInput } from "@/lib/manual-job";
 
@@ -12,7 +16,8 @@ export type ApplicationStatus = JobApplicationStatus;
 async function applyGroupedJobStatus(
   jobId: string,
   status: ApplicationStatus,
-  appliedDate?: string | null
+  appliedDate?: string | null,
+  customStatusTimestamps?: CustomStatusTimestamps,
 ) {
   await verifyAuth();
 
@@ -24,7 +29,8 @@ async function applyGroupedJobStatus(
     const result = await updateGroupedJobStatusInDatabase(
       jobId,
       status,
-      appliedDate
+      appliedDate,
+      customStatusTimestamps,
     );
     if (!result.success) {
       return { error: result.message ?? "Failed to update job application status." };
@@ -35,6 +41,8 @@ async function applyGroupedJobStatus(
       success: true,
       updatedCount: result.updatedCount,
       appliedAt: result.appliedAt,
+      rejectedAt: result.rejectedAt,
+      expiredAt: result.expiredAt,
     };
   } catch {
     return { error: "Failed to update job application status." };
@@ -44,17 +52,53 @@ async function applyGroupedJobStatus(
 export async function updateGroupedJobStatus(
   jobId: string,
   status: ApplicationStatus,
-  appliedDate?: string | null
+  appliedDate?: string | null,
+  customStatusTimestamps?: CustomStatusTimestamps,
 ) {
-  return applyGroupedJobStatus(jobId, status, appliedDate);
+  return applyGroupedJobStatus(jobId, status, appliedDate, customStatusTimestamps);
 }
 
 export async function updateJobApplicationStatus(
   jobId: string,
   status: ApplicationStatus,
-  appliedDate?: string | null
+  appliedDate?: string | null,
+  customStatusTimestamps?: CustomStatusTimestamps,
 ) {
-  return applyGroupedJobStatus(jobId, status, appliedDate);
+  return applyGroupedJobStatus(jobId, status, appliedDate, customStatusTimestamps);
+}
+
+export async function bulkUpdateGroupedJobStatus(
+  jobIds: string[],
+  status: ApplicationStatus,
+) {
+  await verifyAuth();
+
+  if (
+    !Array.isArray(jobIds) ||
+    jobIds.length === 0 ||
+    !["INBOX", "SAVED", "APPLIED", "REJECTED", "EXPIRED"].includes(status)
+  ) {
+    return { error: "Invalid parameters." };
+  }
+
+  try {
+    const result = await bulkUpdateGroupedJobStatusInDatabase(jobIds, status);
+    if (!result.success) {
+      return {
+        error: result.message ?? "Failed to update job application statuses.",
+      };
+    }
+
+    revalidatePath("/");
+    return {
+      success: true,
+      updatedCount: result.updatedCount,
+      updatedGroupCount: result.updatedGroupCount,
+      preservedAppliedCount: result.preservedAppliedCount,
+    };
+  } catch {
+    return { error: "Failed to update job application statuses." };
+  }
 }
 
 export async function addManualJob(input: ManualJobInput) {

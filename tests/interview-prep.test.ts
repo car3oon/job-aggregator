@@ -23,6 +23,7 @@ const baseModules = {
   ),
   "@/app/actions/jobAnalysisActions": { analyzeJob: async () => ({ ok: false, error: "mock" }) },
   "@/app/actions/interviewPrepActions": { generateInterviewPrep: async () => ({ ok: false, error: "mock" }) },
+  "@/components/ui/toast": { toast: { add: () => "" } },
   "@/lib/utils": {
     cn: (...args: unknown[]) =>
       args

@@ -41,7 +41,16 @@ import {
 } from "@/app/actions/job";
 import { analyzeJob } from "@/app/actions/jobAnalysisActions";
 import { generateInterviewPrep } from "@/app/actions/interviewPrepActions";
+import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+
+const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  INBOX: "Inbox",
+  SAVED: "Saved",
+  APPLIED: "Applied",
+  REJECTED: "Rejected",
+  EXPIRED: "Expired",
+};
 
 const STATUS_BTN_BASE =
   "inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-border bg-background text-muted-foreground transition-all disabled:opacity-50 cursor-pointer shadow-xs";
@@ -535,6 +544,8 @@ export function JobCard({
   currentDescriptionHash,
   currentAnalysisDescriptionHash,
   currentPrepDescriptionHash,
+  isSelected = false,
+  onToggleSelect,
 }: {
   job: GroupedJob;
   now: number;
@@ -545,6 +556,8 @@ export function JobCard({
   currentDescriptionHash: string | null;
   currentAnalysisDescriptionHash?: string | null;
   currentPrepDescriptionHash?: string | null;
+  isSelected?: boolean;
+  onToggleSelect?: (jobId: string) => void;
 }) {
   const [showVariants, setShowVariants] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -559,6 +572,12 @@ export function JobCard({
     max: string;
   } | null>(null);
   const [appliedDateError, setAppliedDateError] = useState<string | null>(null);
+  const [rejectedAt, setRejectedAt] = useState<Date | string | null>(
+    job.rejectedAt || null,
+  );
+  const [expiredAt, setExpiredAt] = useState<Date | string | null>(
+    job.expiredAt || null,
+  );
 
   // AI analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -602,10 +621,16 @@ export function JobCard({
   const handleStatusChange = (newStatus: ApplicationStatus) => {
     const prevStatus = status;
     const prevAppliedAt = appliedAt;
+    const prevRejectedAt = rejectedAt;
+    const prevExpiredAt = expiredAt;
     const newAppliedAt = newStatus === "APPLIED" ? new Date() : null;
+    const newRejectedAt = newStatus === "REJECTED" ? new Date() : null;
+    const newExpiredAt = newStatus === "EXPIRED" ? new Date() : null;
 
     setStatus(newStatus);
     setAppliedAt(newAppliedAt);
+    setRejectedAt(newRejectedAt);
+    setExpiredAt(newExpiredAt);
     setAppliedDateDraft(null);
     setAppliedDateError(null);
 
@@ -614,7 +639,65 @@ export function JobCard({
       if (res?.error) {
         setStatus(prevStatus);
         setAppliedAt(prevAppliedAt);
+        setRejectedAt(prevRejectedAt);
+        setExpiredAt(prevExpiredAt);
+        toast.add({
+          title: "Status update failed",
+          description: res.error,
+          type: "error",
+        });
+        return;
       }
+
+      if (res?.appliedAt !== undefined) setAppliedAt(res.appliedAt);
+      if (res?.rejectedAt !== undefined) setRejectedAt(res.rejectedAt);
+      if (res?.expiredAt !== undefined) setExpiredAt(res.expiredAt);
+
+      const targetLabel = STATUS_LABELS[newStatus];
+      toast.add({
+        title: `Moved to ${targetLabel}`,
+        description: job.company ? `${job.title} • ${job.company}` : job.title,
+        type: "success",
+        actionProps: {
+          children: "Undo",
+          onClick: () => {
+            setStatus(prevStatus);
+            setAppliedAt(prevAppliedAt);
+            setRejectedAt(prevRejectedAt);
+            setExpiredAt(prevExpiredAt);
+            const revertDate =
+              prevStatus === "APPLIED" && prevAppliedAt
+                ? toAppliedDateInputValue(prevAppliedAt)
+                : undefined;
+            const revertTimestamps =
+              prevStatus === "REJECTED" && prevRejectedAt
+                ? { rejectedAt: new Date(prevRejectedAt).toISOString() }
+                : prevStatus === "EXPIRED" && prevExpiredAt
+                  ? { expiredAt: new Date(prevExpiredAt).toISOString() }
+                  : undefined;
+
+            startTransition(async () => {
+              const undoRes = await updateGroupedJobStatus(
+                job.id,
+                prevStatus,
+                revertDate,
+                revertTimestamps,
+              );
+              if (undoRes?.error) {
+                setStatus(newStatus);
+                setAppliedAt(newAppliedAt);
+                setRejectedAt(newRejectedAt);
+                setExpiredAt(newExpiredAt);
+                toast.add({
+                  title: "Undo failed",
+                  description: undoRes.error,
+                  type: "error",
+                });
+              }
+            });
+          },
+        },
+      });
     });
   };
 
@@ -722,8 +805,22 @@ export function JobCard({
   };
 
   return (
-    <div className="bg-card hover:bg-accent/40 border rounded-xl p-5 shadow-sm transition-all hover:shadow-md">
+    <div
+      className={cn(
+        "bg-card hover:bg-accent/40 border rounded-xl p-5 shadow-sm transition-all hover:shadow-md",
+        isSelected && "border-primary ring-1 ring-primary/30 bg-accent/25",
+      )}
+    >
       <div className="flex items-start justify-between gap-4">
+        {onToggleSelect && (
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => onToggleSelect(job.id)}
+            aria-label={`Select ${job.title}`}
+            className="mt-1.5 h-4 w-4 shrink-0 rounded border-border accent-primary cursor-pointer"
+          />
+        )}
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             {hasMultipleSources ? (
