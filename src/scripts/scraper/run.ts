@@ -212,6 +212,7 @@ async function run() {
                 data: {
                   title: job.title,
                   company: job.company,
+                  ...(job.salary ? { salary: job.salary } : {}),
                   url: job.url,
                   categories: { set: job.matchedCategories.map(name => ({ name })) },
                   workPreferences: { set: job.matchedPreferences.map(name => ({ name })) },
@@ -226,6 +227,7 @@ async function run() {
                 update: {
                   title: job.title,
                   company: job.company,
+                  ...(job.salary ? { salary: job.salary } : {}),
                   categories: { set: job.matchedCategories.map(name => ({ name })) },
                   workPreferences: { set: job.matchedPreferences.map(name => ({ name })) },
                   description: job.rawContent,
@@ -234,6 +236,7 @@ async function run() {
                 create: {
                   title: job.title,
                   company: job.company,
+                  ...(job.salary ? { salary: job.salary } : {}),
                   url: job.url,
                   source: job.source,
                   description: job.rawContent,

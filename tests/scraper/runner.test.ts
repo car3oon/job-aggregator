@@ -15,6 +15,7 @@ type ScraperEvent = {
   expired?: boolean;
   adapter?: string;
   saved?: boolean;
+  hasUpdateSalaryKey?: boolean;
   source?: string;
   applicationStatus?: string;
   appliedAt?: string | null;
@@ -24,6 +25,7 @@ type ScraperEvent = {
 const cases: Scenario[] = [
   ["success", 0, "SUCCESS", 1],
   ["inherit-saved", 0, "SUCCESS", 1],
+  ["preserve-salary-on-update", 0, "SUCCESS", 0],
   ["nofluff-success", 0, "SUCCESS", 1],
   ["nofluff-availability", 0, "SUCCESS", 1],
   ["nofluff-status-error", 0, "SUCCESS", 1],
@@ -89,6 +91,10 @@ describe("Scraper runner", () => {
         const saved = events.find(event => event.saved);
         assert.equal(saved?.applicationStatus, "SAVED");
         assert.equal(saved?.appliedAt, null);
+      }
+      if (mode === "preserve-salary-on-update") {
+        const updated = events.find(event => event.saved);
+        assert.equal(updated?.hasUpdateSalaryKey, false);
       }
       if (mode === "nofluff-success") {
         assert.equal(events.some(event => event.adapter === "NoFluffJobs"), true);

@@ -109,7 +109,7 @@ export async function addManualJob(input: ManualJobInput) {
     return { error: validation.error };
   }
 
-  const { title, url, source, company, description, categoryIds, workPreferenceIds } =
+  const { title, url, source, company, salary, description, categoryIds, workPreferenceIds } =
     validation.data;
 
   try {
@@ -128,6 +128,7 @@ export async function addManualJob(input: ManualJobInput) {
         url,
         source,
         company,
+        salary,
         description,
         applicationStatus: "INBOX",
         appliedAt: null,

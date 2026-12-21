@@ -59,7 +59,9 @@ function context(pages: string[], headless?: string) {
     },
     content: async () => pages[current],
   };
+  const jobSalaryLib = loadSource<typeof import("../../src/lib/job-salary.ts")>("src/lib/job-salary.ts", {});
   const adapter = loadSource<AdapterModule>("src/scripts/scraper/adapters/pracuj.ts", {
+    "../../../lib/job-salary": jobSalaryLib,
     cheerio, playwright: { chromium: { launch: async (options: { headless: boolean; channel: string }) => {
       assert.equal(options.headless, headless !== "false");
       assert.equal(options.channel, "chromium");

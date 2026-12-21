@@ -8,9 +8,11 @@ type ManualJobModule = typeof import("../src/lib/manual-job.ts");
 type JobActionsModule = typeof import("../src/app/actions/job.ts");
 
 const jobSourceLib = loadSource<JobSourceModule>("src/lib/job-source.ts", {});
+const jobSalaryLib = loadSource<typeof import("../src/lib/job-salary.ts")>("src/lib/job-salary.ts", {});
 const manualJobLib = loadSource<ManualJobModule>("src/lib/manual-job.ts", {
   zod: { z },
   "@/lib/job-source": jobSourceLib,
+  "@/lib/job-salary": jobSalaryLib,
 });
 
 describe("Manual Job Entry", () => {

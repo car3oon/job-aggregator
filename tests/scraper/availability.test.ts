@@ -13,7 +13,8 @@ const detail = (status: string, banner = false, keySlug = slug) => `
   ${banner ? "<nfj-posting-expired-breadcrumbs>Oferta pracy wygasła.</nfj-posting-expired-breadcrumbs>" : ""}
   <script id="serverApp-state">${JSON.stringify({ [`/posting/${keySlug}?region=pl`]: { status } })}</script>`;
 
-const { parseNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio });
+const jobSalaryLib = loadSource<typeof import("../../src/lib/job-salary.ts")>("src/lib/job-salary.ts", {});
+const { parseNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib });
 const { refreshJobAvailability } = loadSource<typeof import("../../src/scripts/scraper/availability")>("src/scripts/scraper/availability.ts");
 
 describe("No Fluff Jobs availability", () => {
@@ -43,7 +44,7 @@ describe("No Fluff Jobs availability", () => {
   });
 
   test("requests the detail page with a timeout and without following redirects", async () => {
-    const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio }, {
+    const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib }, {
       globals: { AbortSignal, fetch: async (url: URL, options: RequestInit) => {
         assert.equal(url.href, offerUrl);
         assert.equal(options.redirect, "manual");
@@ -56,7 +57,7 @@ describe("No Fluff Jobs availability", () => {
 
   for (const status of [302, 403, 404, 410, 429, 500]) {
     test(`HTTP ${status} does not prove expiry`, async () => {
-      const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio }, {
+      const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib }, {
         globals: { AbortSignal, fetch: async () => new Response(detail("DISABLED", true), { status, headers: { "content-type": "text/html" } }) },
       });
       assert.equal(await getNoFluffJobStatus(offerUrl), "unknown");
@@ -65,7 +66,7 @@ describe("No Fluff Jobs availability", () => {
 
   test("wrong content types and unexpected final URLs remain unknown", async () => {
     for (const [type, url] of [["application/json", offerUrl], ["text/html", "https://example.test/offer"]]) {
-      const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio }, {
+      const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib }, {
         globals: { AbortSignal, fetch: async () => ({ status: 200, url, headers: new Headers({ "content-type": type }), text: async () => detail("DISABLED", true) }) },
       });
       assert.equal(await getNoFluffJobStatus(offerUrl), "unknown");
@@ -73,7 +74,7 @@ describe("No Fluff Jobs availability", () => {
   });
 
   test("invalid targets fail before any network request", async () => {
-    const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio }, {
+    const { getNoFluffJobStatus } = loadSource<NfjModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib }, {
       globals: { fetch: () => assert.fail("Unexpected request") },
     });
     for (const url of ["https://example.test/pl/job/test", "http://nofluffjobs.com/pl/job/test", "https://nofluffjobs.com/pl/frontend", "https://nofluffjobs.com:8080/pl/job/test", "https://nofluffjobs.com.example.test/pl/job/test"]) {

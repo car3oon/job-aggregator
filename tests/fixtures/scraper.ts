@@ -67,11 +67,17 @@ const prisma = {
       record({ availabilityChanged: where.id, expired: data.expiredAt !== null });
       return { count: 1 };
     },
-    findUnique: async () => mode === "nonmatching-existing" ? { id: "job" } : null,
+    findUnique: async () =>
+      mode === "nonmatching-existing"
+        ? { id: "job" }
+        : mode === "preserve-salary-on-update"
+          ? { id: "existing-job", url: job.url, scraperUrlId: "target" }
+          : null,
     delete: async ({ where }: { where: { url: string } }) => record({ deleted: true, url: where.url }),
     deleteMany: async () => { record({ cleanup: true }); return { count: 0 }; },
     upsert: async ({
       create,
+      update,
     }: {
       create: {
         source: string;
@@ -79,6 +85,7 @@ const prisma = {
         applicationStatus: string;
         appliedAt: Date | null;
       };
+      update: Record<string, unknown>;
     }) => {
       writes++;
       if (mode === "write-failure" || (mode === "partial" && writes === 2)) throw new Error("Write failed");
@@ -88,6 +95,7 @@ const prisma = {
         url: create.url,
         applicationStatus: create.applicationStatus,
         appliedAt: create.appliedAt?.toISOString() ?? null,
+        hasUpdateSalaryKey: "salary" in update,
       });
     },
   },
@@ -104,7 +112,9 @@ const page = {
     return { ok: () => false, status: () => 503 };
   },
 };
+const jobSalaryLib = loadSource<typeof import("../../src/lib/job-salary.ts")>("src/lib/job-salary.ts", {});
 const realAdapter = loadSource<typeof import("../../src/scripts/scraper/adapters/justjoinit")>("src/scripts/scraper/adapters/justjoinit.ts", {
+  "../../../lib/job-salary": jobSalaryLib,
   playwright: { chromium: { launch: async () => ({
     newContext: async () => {
       if (mode === "context-failure") throw new Error("Browser context failed");

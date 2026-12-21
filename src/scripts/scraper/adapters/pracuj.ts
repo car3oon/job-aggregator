@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import { load } from "cheerio";
 import type { ScrapedJob, ScraperAdapter } from "../types";
+import { normalizeSalaryText } from "../../../lib/job-salary";
 
 const domain = "pracuj.pl";
 const sourceName = "Pracuj.pl";
@@ -95,15 +96,20 @@ export function parsePracujListing(html: string) {
     const url = urls.sort()[0];
     const key = text(group.groupId) || url;
     const company = text(group.companyName) || undefined;
+    const offerSalaryText = group.offers
+      .map((entry) => text(record(entry).salaryDisplayText))
+      .find(Boolean) ?? "";
+    const salaryText = text(group.salaryDisplayText) || offerSalaryText;
+    const salary = normalizeSalaryText(salaryText) ?? undefined;
     const rawContent = normalizeText([
       title, company, plainText(group.jobDescription), plainText(group.aiSummary),
       ...strings(group.positionLevels), ...strings(group.typesOfContract),
       ...strings(group.workSchedules), ...strings(group.workModes), ...locations,
-      text(group.salaryDisplayText), group.isRemoteWorkAllowed === true ? "Remote Zdalnie" : "",
+      salaryText, group.isRemoteWorkAllowed === true ? "Remote Zdalnie" : "",
     ].filter(Boolean).join(" "));
     const previous = jobs.get(key);
-    jobs.set(key, previous ? { ...previous, rawContent: `${previous.rawContent} ${rawContent}` } :
-      { title, company, url, source: sourceName, rawContent });
+    jobs.set(key, previous ? { ...previous, salary: previous.salary ?? salary, rawContent: `${previous.rawContent} ${rawContent}` } :
+      { title, company, url, source: sourceName, ...(salary ? { salary } : {}), rawContent });
   }
   return {
     jobs: [...jobs.values()], page: criteria.pn, pageSize: criteria.rop,

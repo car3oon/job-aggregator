@@ -17,6 +17,7 @@ import {
   RefreshCw,
   AlertCircle,
   Briefcase,
+  Banknote,
   DollarSign,
   Building2,
   Wifi,
@@ -617,6 +618,7 @@ export function JobCard({
       currentPrep.descriptionHash !== prepDescriptionHash);
 
   const appliedDateStr = formatAppliedDateLabel(appliedAt);
+  const displayedSalary = job.salary || currentAnalysis?.compensation || null;
 
   const handleStatusChange = (newStatus: ApplicationStatus) => {
     const prevStatus = status;
@@ -999,19 +1001,51 @@ export function JobCard({
           </div>
         </div>
 
-        {/* Categories & Actions */}
+        {/* Categories, Salary & Actions */}
         <div className="flex flex-col items-end gap-2.5 shrink-0 max-w-[45%]">
-          {/* Categories */}
-          {job.categories.length > 0 && (
-            <div className="flex flex-wrap justify-end gap-1.5">
-              {job.categories.map((cat) => (
-                <span
-                  key={cat.id}
-                  className="text-[10px] uppercase font-bold tracking-wider bg-muted text-muted-foreground px-2.5 py-1 rounded-full whitespace-nowrap"
+          {(displayedSalary || job.categories.length > 0) && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {displayedSalary && (
+                <div
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/[0.06] dark:bg-emerald-500/10 border border-emerald-500/15 px-2.5 py-0.5 text-xs leading-snug tabular-nums"
+                  title="Salary / compensation"
                 >
-                  {cat.name}
-                </span>
-              ))}
+                  <Banknote className="w-3 h-3 text-emerald-600/80 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    {displayedSalary.split(/\s*\|\s*/).map((entry, entryIdx) => (
+                      <span key={entryIdx}>
+                        {entryIdx > 0 && (
+                          <span className="font-normal text-muted-foreground/60">{" | "}</span>
+                        )}
+                        {entry.split(/(\s*\/[^()]+|\s+\([^)]+\))/).map((part, partIdx) =>
+                          !part ? null : /^\s*(?:\/|\()/.test(part) ? (
+                            <span key={partIdx} className="font-normal text-muted-foreground">
+                              {part}
+                            </span>
+                          ) : (
+                            <span key={partIdx} className="font-semibold text-foreground">
+                              {part}
+                            </span>
+                          ),
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              )}
+
+              {job.categories.length > 0 && (
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {job.categories.map((cat) => (
+                    <span
+                      key={cat.id}
+                      className="text-[10px] uppercase font-bold tracking-wider bg-muted text-muted-foreground px-2.5 py-1 rounded-full whitespace-nowrap"
+                    >
+                      {cat.name}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

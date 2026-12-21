@@ -12,6 +12,7 @@ model Job {
   url               String            @unique
   source            String // e.g., "JustJoinIT"
   company           String? // The company name
+  salary            String? // Optional disclosed compensation range
   categories        Category[] // Many-to-many relation
   workPreferences   WorkPreference[] // Many-to-many relation
   description       String?           @db.Text // Optional full description/content

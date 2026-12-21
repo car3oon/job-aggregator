@@ -108,6 +108,7 @@ export function AddJobForm({
   const [sourceEdited, setSourceEdited] = useState(false);
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
+  const [salary, setSalary] = useState("");
   const [description, setDescription] = useState("");
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [workPreferenceIds, setWorkPreferenceIds] = useState<string[]>([]);
@@ -135,6 +136,7 @@ export function AddJobForm({
         source,
         title,
         company,
+        salary,
         description,
         categoryIds,
         workPreferenceIds,
@@ -218,6 +220,19 @@ export function AddJobForm({
             disabled={isPending}
           />
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="job-salary">Salary (optional)</Label>
+        <Input
+          id="job-salary"
+          type="text"
+          maxLength={MANUAL_JOB_LIMITS.salary}
+          placeholder="e.g. 18 000–24 000 PLN / mo (B2B)"
+          value={salary}
+          onChange={(e) => setSalary(e.target.value)}
+          disabled={isPending}
+        />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

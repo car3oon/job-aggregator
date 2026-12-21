@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { inferJobSourceFromUrl, MANUAL_JOB_LIMITS } from "@/lib/job-source";
+import { normalizeSalaryText } from "@/lib/job-salary";
 
 const TRACKING_QUERY_PARAMS = new Set([
   "fbclid",
@@ -81,6 +82,14 @@ export const ManualJobInputSchema = z.object({
       `Company name must be at most ${MANUAL_JOB_LIMITS.company} characters.`
     )
     .optional(),
+  salary: z
+    .string()
+    .trim()
+    .max(
+      MANUAL_JOB_LIMITS.salary,
+      `Salary must be at most ${MANUAL_JOB_LIMITS.salary} characters.`
+    )
+    .optional(),
   description: z
     .string()
     .trim()
@@ -97,6 +106,7 @@ export interface NormalizedManualJobInput {
   url: string;
   source: string;
   company: string | null;
+  salary: string | null;
   description: string;
   categoryIds: string[];
   workPreferenceIds: string[];
@@ -116,7 +126,7 @@ export function validateManualJobInput(
     };
   }
 
-  const { title, url, source, company, description, categoryIds, workPreferenceIds } =
+  const { title, url, source, company, salary, description, categoryIds, workPreferenceIds } =
     parsed.data;
 
   const normalizedUrl = normalizeManualJobUrl(url);
@@ -130,6 +140,7 @@ export function validateManualJobInput(
       url: normalizedUrl,
       source: resolvedSource,
       company: company && company.length > 0 ? company : null,
+      salary: normalizeSalaryText(salary),
       description,
       categoryIds: Array.from(new Set(categoryIds)),
       workPreferenceIds: Array.from(new Set(workPreferenceIds)),
