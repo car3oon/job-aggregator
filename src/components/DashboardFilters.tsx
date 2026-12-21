@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ArrowUpDown, Globe, MapPin, X } from "lucide-react";
+import { ArrowUpDown, Banknote, Globe, MapPin, X } from "lucide-react";
 import {
   buildDashboardUrl,
   type DashboardSortOption,
@@ -22,6 +22,7 @@ export function DashboardFilters({
   currentPref,
   currentSource,
   currentSort,
+  currentSalaryOnly = false,
 }: {
   workPreferences: WorkPreferenceOption[];
   sources: string[];
@@ -31,6 +32,7 @@ export function DashboardFilters({
   currentPref: string;
   currentSource: string;
   currentSort: DashboardSortOption;
+  currentSalaryOnly?: boolean;
 }) {
   const router = useRouter();
 
@@ -38,6 +40,7 @@ export function DashboardFilters({
     pref?: string;
     source?: string;
     sort?: DashboardSortOption;
+    salaryOnly?: boolean;
   }) => {
     router.push(
       buildDashboardUrl({
@@ -47,11 +50,12 @@ export function DashboardFilters({
         pref: overrides.pref ?? currentPref,
         source: overrides.source ?? currentSource,
         sort: overrides.sort ?? currentSort,
+        salaryOnly: overrides.salaryOnly ?? currentSalaryOnly,
       }),
     );
   };
 
-  const hasActiveFilters = Boolean(currentPref || currentSource);
+  const hasActiveFilters = Boolean(currentPref || currentSource || currentSalaryOnly);
   const axisLabel =
     currentStatus === "applied"
       ? "Applied date"
@@ -117,12 +121,24 @@ export function DashboardFilters({
         </select>
       </div>
 
+      <Button
+        type="button"
+        variant={currentSalaryOnly ? "default" : "outline"}
+        size="sm"
+        aria-pressed={currentSalaryOnly}
+        onClick={() => navigateWith({ salaryOnly: !currentSalaryOnly })}
+        className="h-8 px-2.5 text-xs font-medium cursor-pointer"
+      >
+        <Banknote className="h-3.5 w-3.5 mr-1.5" />
+        With salary
+      </Button>
+
       {hasActiveFilters && (
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          onClick={() => navigateWith({ pref: "", source: "" })}
+          onClick={() => navigateWith({ pref: "", source: "", salaryOnly: false })}
           className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
         >
           <X className="h-3.5 w-3.5 mr-1" />

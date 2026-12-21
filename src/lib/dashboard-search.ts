@@ -41,6 +41,11 @@ export function normalizeSortForStatus(
   return sort;
 }
 
+export function normalizeSalaryFilter(raw?: string): boolean {
+  const normalized = raw?.trim().toLowerCase();
+  return normalized === "disclosed" || normalized === "1" || normalized === "true";
+}
+
 export function buildDashboardUrl({
   category,
   status,
@@ -49,6 +54,7 @@ export function buildDashboardUrl({
   pref,
   source,
   sort,
+  salaryOnly,
 }: {
   category?: string;
   status?: string;
@@ -57,6 +63,7 @@ export function buildDashboardUrl({
   pref?: string;
   source?: string;
   sort?: DashboardSortOption;
+  salaryOnly?: boolean;
 }): string {
   const parts: string[] = [];
   if (category) parts.push(`category=${encodeURIComponent(category)}`);
@@ -74,6 +81,9 @@ export function buildDashboardUrl({
   const normalizedSource = normalizeFilterParam(source);
   if (normalizedSource) {
     parts.push(`source=${encodeURIComponent(normalizedSource)}`);
+  }
+  if (salaryOnly) {
+    parts.push("salary=disclosed");
   }
   if (sort && sort !== "default") {
     parts.push(`sort=${encodeURIComponent(sort)}`);
@@ -93,12 +103,16 @@ export function buildJobSearchWhere(query: string) {
 
 export function filterGroupedJobs(
   jobs: GroupedJob[],
-  { pref, source }: { pref?: string; source?: string },
+  {
+    pref,
+    source,
+    salaryOnly = false,
+  }: { pref?: string; source?: string; salaryOnly?: boolean },
 ): GroupedJob[] {
   const normalizedPref = normalizeFilterParam(pref);
   const normalizedSource = normalizeFilterParam(source).toLowerCase();
 
-  if (!normalizedPref && !normalizedSource) {
+  if (!normalizedPref && !normalizedSource && !salaryOnly) {
     return jobs;
   }
 
@@ -119,6 +133,14 @@ export function filterGroupedJobs(
           variant.sources.some((s) => s.source.toLowerCase() === normalizedSource),
         );
       if (!hasSource) return false;
+    }
+
+    if (salaryOnly) {
+      const hasSalary =
+        Boolean(job.salary?.trim()) ||
+        Boolean(job.analysis?.compensation?.trim()) ||
+        job.relatedVariants.some((variant) => Boolean(variant.salary?.trim()));
+      if (!hasSalary) return false;
     }
 
     return true;

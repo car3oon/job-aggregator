@@ -18,6 +18,7 @@ export function DashboardSearch({
   currentPref,
   currentSource,
   currentSort,
+  currentSalaryOnly = false,
 }: {
   initialQuery: string;
   currentCategory?: string;
@@ -25,6 +26,7 @@ export function DashboardSearch({
   currentPref?: string;
   currentSource?: string;
   currentSort?: DashboardSortOption;
+  currentSalaryOnly?: boolean;
 }) {
   const router = useRouter();
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
@@ -54,6 +56,7 @@ export function DashboardSearch({
           pref: currentPref,
           source: currentSource,
           sort: currentSort,
+          salaryOnly: currentSalaryOnly,
         }),
         { scroll: false }
       );
@@ -64,7 +67,7 @@ export function DashboardSearch({
         clearTimeout(timerRef.current);
       }
     };
-  }, [value, initialQuery, currentCategory, currentStatus, currentPref, currentSource, currentSort, router]);
+  }, [value, initialQuery, currentCategory, currentStatus, currentPref, currentSource, currentSort, currentSalaryOnly, router]);
 
   const navigateNow = (nextQuery: string) => {
     if (timerRef.current) {
@@ -79,6 +82,7 @@ export function DashboardSearch({
         pref: currentPref,
         source: currentSource,
         sort: currentSort,
+        salaryOnly: currentSalaryOnly,
       })
     );
   };

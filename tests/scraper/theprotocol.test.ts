@@ -6,8 +6,10 @@ import { loadSource } from "../helpers.ts";
 type TheProtocolModule = typeof import("../../src/scripts/scraper/adapters/theprotocol");
 
 describe("Theprotocol.it adapter", () => {
+  const jobSalaryLib = loadSource<typeof import("../../src/lib/job-salary.ts")>("src/lib/job-salary.ts", {});
   const { validateTheProtocolUrl, parseTheProtocolOffersResponse } =
     loadSource<TheProtocolModule>("src/scripts/scraper/adapters/theprotocol.ts", {
+      "../../../lib/job-salary": jobSalaryLib,
       playwright: { chromium: {} },
     });
 
@@ -79,7 +81,7 @@ describe("Theprotocol.it adapter", () => {
     apiResponse?: unknown;
     apiBodyAfterPolls?: number;
     navigationError?: boolean;
-    domLinks?: Array<{ href: string; title: string; textContent: string }>;
+    domLinks?: Array<{ href: string; title: string; textContent: string; salary?: string }>;
     env?: Record<string, string>;
   }) {
     let closed = false;
@@ -110,7 +112,10 @@ describe("Theprotocol.it adapter", () => {
         return hydrated() ? (options.domLinks ?? []).map(link => ({
           href: link.href,
           textContent: link.title,
-          closest: () => ({ textContent: link.textContent }),
+          closest: () => ({
+            textContent: link.textContent,
+            querySelector: () => (link.salary ? { textContent: link.salary } : null),
+          }),
           querySelector: () => ({ textContent: link.title }),
         })) : [];
       },
@@ -155,6 +160,7 @@ describe("Theprotocol.it adapter", () => {
     const adapterModule = loadSource<TheProtocolModule>(
       "src/scripts/scraper/adapters/theprotocol.ts",
       {
+        "../../../lib/job-salary": jobSalaryLib,
         playwright: {
           chromium: {
             launch: async () => ({
@@ -350,6 +356,32 @@ describe("Theprotocol.it adapter", () => {
     const ctx = createScrapeContext({ isChallenge: true, navigationError: true, offersResponse: { offers: [offerFixture] } });
     const jobs = await ctx.adapter.scrape("https://theprotocol.it/filtry/frontend;sp");
     assert.equal(jobs.length, 1);
+    assert.equal(ctx.isClosed(), true);
+  });
+
+  it("enriches partial or missing API salary from hydrated DOM cards matched by offer ID", async () => {
+    const ctx = createScrapeContext({
+      offersResponse: {
+        offers: [
+          {
+            ...offerFixture,
+            salary: { to: 20825, currency: "zł", timeUnit: { shortForm: "mth." } },
+          },
+        ],
+      },
+      domLinks: [
+        {
+          title: offerFixture.title,
+          href: "https://www.theprotocol.it/praca/alternate-slug,oferta,01000000-5c5c-423f-f3bd-08df3372ea43/?utm=listing",
+          textContent: `${offerFixture.title} 14 600–20 825 zł / mies.`,
+          salary: "14 600–20 825 zł / mies.",
+        },
+      ],
+    });
+
+    const jobs = await ctx.adapter.scrape("https://theprotocol.it/filtry/frontend;sp");
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].salary, "14 600–20 825 zł / mies.");
     assert.equal(ctx.isClosed(), true);
   });
 

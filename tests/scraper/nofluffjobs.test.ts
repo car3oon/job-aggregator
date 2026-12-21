@@ -5,7 +5,8 @@ import { loadSource } from "../helpers.ts";
 import type { ScrapedJob } from "../../src/scripts/scraper/types";
 
 type AdapterModule = typeof import("../../src/scripts/scraper/adapters/nofluffjobs");
-const { parseNoFluffJobs } = loadSource<AdapterModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio });
+const jobSalaryLib = loadSource<typeof import("../../src/lib/job-salary.ts")>("src/lib/job-salary.ts", {});
+const { parseNoFluffJobs } = loadSource<AdapterModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib });
 
 const card = (href = "/pl/job/react-developer", title = "React Developer") => `
   <a class="posting-list-item" href="${href}">
@@ -85,7 +86,7 @@ describe("No Fluff Jobs adapter", () => {
   }
 
   function adapterWithFetch(fetchMock: typeof fetch) {
-    return loadSource<AdapterModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio }, {
+    return loadSource<AdapterModule>("src/scripts/scraper/adapters/nofluffjobs.ts", { cheerio, "../../../lib/job-salary": jobSalaryLib }, {
       globals: { fetch: fetchMock, AbortSignal, URLSearchParams },
     }).noFluffJobsAdapter;
   }

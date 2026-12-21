@@ -25,6 +25,7 @@ export const MANUAL_JOB_LIMITS = {
   url: 2048,
   source: 100,
   company: 200,
+  salary: 200,
   description: MAX_JOB_DESCRIPTION_LENGTH,
 } as const;
 

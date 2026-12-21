@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import type { ScrapedJob, ScraperAdapter } from "../types";
+import { extractTheProtocolSalaryDetails, normalizeSalaryText } from "../../../lib/job-salary";
 
 const domain = "theprotocol.it";
 const sourceName = "Theprotocol.it";
@@ -41,10 +42,75 @@ export interface TheProtocolOfferRaw {
   workModes?: string[];
 }
 
-export function parseTheProtocolOffersResponse(data: unknown): ScrapedJob[] {
+interface ParsedProtocolOffer {
+  job: ScrapedJob;
+  hasCompleteSalary: boolean;
+}
+
+function getTheProtocolOfferKey(rawUrl: string): string {
+  const offerIdMatch = /,oferta,([^/?#]+)/i.exec(rawUrl);
+  if (offerIdMatch?.[1]) {
+    return `oferta:${offerIdMatch[1].toLowerCase()}`;
+  }
+  try {
+    return new URL(rawUrl, `https://${domain}`).pathname.replace(/\/$/, "");
+  } catch {
+    return rawUrl;
+  }
+}
+
+// Self-contained browser evaluation function shared by DOM fallback and salary enrichment.
+function readTheProtocolDomCards(): Array<{
+  title: string;
+  url: string;
+  salary: string;
+  rawContent: string;
+}> {
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*=",oferta,"]'));
+  const seen = new Set<string>();
+  const results: Array<{ title: string; url: string; salary: string; rawContent: string }> = [];
+
+  for (const a of links) {
+    const rawHref = a.href;
+    if (!rawHref || seen.has(rawHref)) continue;
+    seen.add(rawHref);
+
+    let cleanUrl = rawHref;
+    try {
+      const u = new URL(rawHref);
+      u.search = "";
+      u.hash = "";
+      cleanUrl = u.href;
+    } catch {}
+
+    const container =
+      a.closest('[data-test*="offer"], [class*="offer"], article') || a.parentElement;
+    const rawContent = container ? container.textContent || "" : a.textContent || "";
+    const title =
+      (typeof a.querySelector === "function"
+        ? a.querySelector('h2, h3, [class*="title"]')?.textContent
+        : undefined) ||
+      (a.textContent || "").split("\n")[0];
+    const salaryText =
+      typeof container?.querySelector === "function"
+        ? container.querySelector('[data-test*="salary"], [class*="salary"], [class*="Salary"]')
+            ?.textContent || ""
+        : "";
+
+    results.push({
+      title: title.trim(),
+      url: cleanUrl,
+      salary: salaryText.trim(),
+      rawContent: rawContent.replace(/\s+/g, " ").trim(),
+    });
+  }
+  return results;
+}
+
+function parseTheProtocolOffersWithDetails(data: unknown): ParsedProtocolOffer[] {
   const res = record(data);
   const rawOffers = Array.isArray(res.offers) ? res.offers : [];
-  const jobs: ScrapedJob[] = [];
+  const parsed: ParsedProtocolOffer[] = [];
 
   for (const item of rawOffers) {
     const offer = record(item) as unknown as TheProtocolOfferRaw;
@@ -73,6 +139,8 @@ export function parseTheProtocolOffersResponse(data: unknown): ScrapedJob[] {
     const workModes = strings(offer.workModes);
     const technologies = strings(offer.technologies);
     const aboutProject = strings(offer.aboutProject);
+    const salaryResult = extractTheProtocolSalaryDetails(offer);
+    const salary = salaryResult.salary ?? undefined;
 
     const rawContent = normalizeText(
       [
@@ -83,25 +151,34 @@ export function parseTheProtocolOffersResponse(data: unknown): ScrapedJob[] {
         ...workModes,
         ...locations,
         ...aboutProject,
+        ...(salary ? [salary] : []),
       ]
         .filter(Boolean)
         .join(" ")
     );
 
-    jobs.push({
-      title,
-      company,
-      url: offerUrl,
-      source: sourceName,
-      rawContent,
+    parsed.push({
+      job: {
+        title,
+        company,
+        url: offerUrl,
+        source: sourceName,
+        ...(salary ? { salary } : {}),
+        rawContent,
+      },
+      hasCompleteSalary: Boolean(salary) && salaryResult.hasBothBounds,
     });
 
-    if (jobs.length >= pageSize) {
+    if (parsed.length >= pageSize) {
       break;
     }
   }
 
-  return jobs;
+  return parsed;
+}
+
+export function parseTheProtocolOffersResponse(data: unknown): ScrapedJob[] {
+  return parseTheProtocolOffersWithDetails(data).map((entry) => entry.job);
 }
 
 export const theProtocolAdapter: ScraperAdapter = {
@@ -158,14 +235,14 @@ export const theProtocolAdapter: ScraperAdapter = {
         throw new Error(`${sourceName}: page failed with HTTP ${response?.status() ?? "no response"}`);
       }
 
-      const readListing = async (): Promise<ScrapedJob[] | null> => {
+      const readListing = async (): Promise<ParsedProtocolOffer[] | null> => {
         // If rangeBox response was intercepted, use it (highest data fidelity)
         if (interceptedOffers) {
-          const jobs = parseTheProtocolOffersResponse(interceptedOffers);
+          const parsed = parseTheProtocolOffersWithDetails(interceptedOffers);
           const offers = record(interceptedOffers).offers;
-          if (jobs.length > 0 || (Array.isArray(offers) && offers.length === 0)) {
-            console.log(`${sourceName}: ${jobs.length} offers collected via API (limit: ${pageSize} per source).`);
-            return jobs;
+          if (parsed.length > 0 || (Array.isArray(offers) && offers.length === 0)) {
+            console.log(`${sourceName}: ${parsed.length} offers collected via API (limit: ${pageSize} per source).`);
+            return parsed;
           }
         }
 
@@ -177,12 +254,12 @@ export const theProtocolAdapter: ScraperAdapter = {
           });
           const offersResponse = nextData?.props?.pageProps?.offersResponse;
           if (offersResponse) {
-            const jobs = parseTheProtocolOffersResponse(offersResponse);
-            if (jobs.length > 0 || (Array.isArray(offersResponse.offers) && offersResponse.offers.length === 0)) {
+            const parsed = parseTheProtocolOffersWithDetails(offersResponse);
+            if (parsed.length > 0 || (Array.isArray(offersResponse.offers) && offersResponse.offers.length === 0)) {
               console.log(
-                `${sourceName}: ${jobs.length} offers collected via __NEXT_DATA__ (limit: ${pageSize} per source).`
+                `${sourceName}: ${parsed.length} offers collected via __NEXT_DATA__ (limit: ${pageSize} per source).`
               );
-              return jobs;
+              return parsed;
             }
           }
         } catch {
@@ -190,50 +267,24 @@ export const theProtocolAdapter: ScraperAdapter = {
         }
 
         // Fall back to rendered cards when state is unavailable or malformed.
-        const domOffers = await page.evaluate(() => {
-          const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href*=\",oferta,\"]"));
-          const seen = new Set<string>();
-          const results: Array<{ title: string; url: string; rawContent: string }> = [];
-
-          for (const a of links) {
-            const rawHref = a.href;
-            if (!rawHref || seen.has(rawHref)) continue;
-            seen.add(rawHref);
-
-            // Clean URL of tracking parameters
-            let cleanUrl = rawHref;
-            try {
-              const u = new URL(rawHref);
-              u.search = "";
-              u.hash = "";
-              cleanUrl = u.href;
-            } catch {}
-
-            const container =
-              a.closest("[data-test*=\"offer\"], [class*=\"offer\"], article") || a.parentElement;
-            const rawContent = container ? container.textContent || "" : a.textContent || "";
-            const title =
-              a.querySelector("h2, h3, [class*=\"title\"]")?.textContent ||
-              (a.textContent || "").split("\n")[0];
-
-            results.push({
-              title: title.trim(),
-              url: cleanUrl,
-              rawContent: rawContent.replace(/\s+/g, " ").trim(),
-            });
-          }
-          return results;
-        });
+        const domOffers = await page.evaluate(readTheProtocolDomCards);
 
         if (domOffers.length > 0) {
-          const jobs: ScrapedJob[] = domOffers.slice(0, pageSize).map((item) => ({
-            title: item.title,
-            url: item.url,
-            source: sourceName,
-            rawContent: item.rawContent,
-          }));
-          console.log(`${sourceName}: ${jobs.length} offers collected via DOM fallback (limit: ${pageSize} per source).`);
-          return jobs;
+          const parsed: ParsedProtocolOffer[] = domOffers.slice(0, pageSize).map((item) => {
+            const salary = normalizeSalaryText(item.salary) ?? undefined;
+            return {
+              job: {
+                title: item.title,
+                url: item.url,
+                source: sourceName,
+                ...(salary ? { salary } : {}),
+                rawContent: item.rawContent,
+              },
+              hasCompleteSalary: true,
+            };
+          });
+          console.log(`${sourceName}: ${parsed.length} offers collected via DOM fallback (limit: ${pageSize} per source).`);
+          return parsed;
         }
 
         return null;
@@ -246,9 +297,36 @@ export const theProtocolAdapter: ScraperAdapter = {
       do {
         validateTheProtocolUrl(page.url());
         try {
-          const jobs = await readListing();
+          const parsedOffers = await readListing();
           validateTheProtocolUrl(page.url());
-          if (jobs !== null) return jobs;
+          if (parsedOffers !== null) {
+            if (parsedOffers.some((entry) => !entry.hasCompleteSalary)) {
+              try {
+                const domCards = await page.evaluate(readTheProtocolDomCards);
+                const byKey = new Map<string, string>();
+                for (const card of domCards) {
+                  if (!card.salary) continue;
+                  const key = getTheProtocolOfferKey(card.url);
+                  if (!byKey.has(key)) {
+                    byKey.set(key, card.salary);
+                  }
+                }
+                for (const entry of parsedOffers) {
+                  if (!entry.hasCompleteSalary) {
+                    const domSalary = normalizeSalaryText(
+                      byKey.get(getTheProtocolOfferKey(entry.job.url)),
+                    );
+                    if (domSalary) {
+                      entry.job.salary = domSalary;
+                    }
+                  }
+                }
+              } catch {
+                // DOM may not be hydrated yet or may be minimal in unit tests; keep API-extracted salary.
+              }
+            }
+            return parsedOffers.map((entry) => entry.job);
+          }
         } catch (error) {
           if (!/Execution context was destroyed|Cannot find context/.test(String(error))) throw error;
           navigationError = error;

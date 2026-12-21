@@ -2,6 +2,7 @@ export interface JobSourceLink {
   source: string;
   url: string;
   createdAt: Date;
+  salary?: string | null;
 }
 
 export interface RelatedJobVariant {
@@ -12,6 +13,7 @@ export interface RelatedJobVariant {
   createdAt: Date;
   workPreferences: { id: string; name: string }[];
   categories: { id: string; name: string; slug: string }[];
+  salary?: string | null;
   applicationStatus?: "INBOX" | "SAVED" | "APPLIED" | "REJECTED" | "EXPIRED";
   appliedAt?: Date | null;
   rejectedAt?: Date | null;
@@ -54,6 +56,7 @@ export interface MinimalJob {
   id: string;
   title: string;
   company?: string | null;
+  salary?: string | null;
   url: string;
   source: string;
   createdAt: Date;
@@ -73,6 +76,7 @@ export interface GroupedJob {
   id: string;
   title: string;
   company: string | null;
+  salary?: string | null;
   url: string;
   createdAt: Date;
   updatedAt: Date;
@@ -343,6 +347,7 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
           source: item.source,
           url,
           createdAt: new Date(item.createdAt),
+          salary: item.salary ?? null,
         });
       }
     }
@@ -372,11 +377,15 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
     const descriptionSource = items.find(
       (item) => item.description && item.description.trim().length > 0,
     ) ?? primary;
+    const salarySource = items.find(
+      (item) => item.salary && item.salary.trim().length > 0,
+    ) ?? primary;
 
     levelAJobs.push({
       id: primary.id,
       title: primary.title,
       company: primary.company || null,
+      salary: salarySource.salary?.trim() || null,
       url: normalizeJobUrl(primary.source, primary.url),
       createdAt: new Date(primary.createdAt),
       updatedAt: new Date(primary.updatedAt),
@@ -450,6 +459,9 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
 
     if (matchedParent) {
       // Attach as variant to parent
+      if (!matchedParent.salary && job.salary) {
+        matchedParent.salary = job.salary;
+      }
       matchedParent.relatedVariants.push({
         id: job.id,
         title: job.title,
@@ -458,6 +470,7 @@ export function groupJobs<T extends MinimalJob>(jobs: T[]): GroupedJob[] {
         createdAt: job.createdAt,
         workPreferences: job.workPreferences,
         categories: job.categories,
+        salary: job.salary ?? null,
         applicationStatus: job.applicationStatus,
         appliedAt: job.appliedAt,
         rejectedAt: job.rejectedAt,

@@ -3,6 +3,7 @@ export interface ScrapedJob {
   url: string;
   source: string;
   company?: string;
+  salary?: string;
   rawContent: string; // The entire HTML or text content to pass to our Smart Engine
 }
 

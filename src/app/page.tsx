@@ -26,6 +26,7 @@ import {
   collectAvailableSources,
   filterGroupedJobs,
   normalizeFilterParam,
+  normalizeSalaryFilter,
   normalizeSearchQuery,
   normalizeSortForStatus,
   normalizeSortOption,
@@ -97,6 +98,7 @@ export default async function Home({
     pref?: string;
     source?: string;
     sort?: string;
+    salary?: string;
   }>;
 }) {
   const isLoggedIn = await isAuthenticated();
@@ -143,9 +145,10 @@ export default async function Home({
     normalizeSortOption(params.sort),
     currentStatus,
   );
+  const currentSalaryOnly = normalizeSalaryFilter(params.salary);
 
   const categoryPart = currentCategorySlug ? `category:${currentCategorySlug}` : "all";
-  const suspenseKey = `${categoryPart}:status:${currentStatus}:q:${currentQuery}:pref:${currentPref}:source:${currentSource}:sort:${currentSort}:page:${currentPage}`;
+  const suspenseKey = `${categoryPart}:status:${currentStatus}:q:${currentQuery}:pref:${currentPref}:source:${currentSource}:salary:${currentSalaryOnly ? "disclosed" : "all"}:sort:${currentSort}:page:${currentPage}`;
 
   return (
     <Suspense key={suspenseKey} fallback={<DashboardSkeleton />}>
@@ -157,6 +160,7 @@ export default async function Home({
         currentPref={currentPref}
         currentSource={currentSource}
         currentSort={currentSort}
+        currentSalaryOnly={currentSalaryOnly}
       />
     </Suspense>
   );
@@ -170,6 +174,7 @@ async function Dashboard({
   currentPref,
   currentSource,
   currentSort,
+  currentSalaryOnly,
 }: {
   currentCategorySlug?: string;
   currentStatus: string;
@@ -178,6 +183,7 @@ async function Dashboard({
   currentPref: string;
   currentSource: string;
   currentSort: DashboardSortOption;
+  currentSalaryOnly: boolean;
 }) {
   const [categories, inboxJobs, workPreferences, scraperUrls, cvVersions] = await Promise.all([
     prisma.category.findMany({
@@ -373,6 +379,7 @@ async function Dashboard({
                       pref: currentPref,
                       source: currentSource,
                       sort: currentSort,
+                      salaryOnly: currentSalaryOnly,
                     })}
                     className={`flex flex-col gap-1 px-3 py-2.5 rounded-md transition-colors border shadow-sm ${
                       isActive 
@@ -506,6 +513,7 @@ async function Dashboard({
                   pref: currentPref,
                   source: currentSource,
                   sort: currentSort,
+                  salaryOnly: currentSalaryOnly,
                 })}
               >
                 <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
@@ -532,6 +540,7 @@ async function Dashboard({
                       pref: currentPref,
                       source: currentSource,
                       sort: normalizeSortForStatus(currentSort, tab.id),
+                      salaryOnly: currentSalaryOnly,
                     })}
                     className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all ${
                       isActive
@@ -553,12 +562,13 @@ async function Dashboard({
               currentPref={currentPref}
               currentSource={currentSource}
               currentSort={currentSort}
+              currentSalaryOnly={currentSalaryOnly}
             />
           </div>
         </div>
 
         <Suspense
-          key={`${currentCategorySlug || "all"}:${currentStatus}:${currentQuery}:${currentPref}:${currentSource}:${currentSort}:${currentPage}`}
+          key={`${currentCategorySlug || "all"}:${currentStatus}:${currentQuery}:${currentPref}:${currentSource}:${currentSalaryOnly ? "disclosed" : "all"}:${currentSort}:${currentPage}`}
           fallback={<JobListSkeleton />}
         >
           <JobList
@@ -571,6 +581,7 @@ async function Dashboard({
             currentPref={currentPref}
             currentSource={currentSource}
             currentSort={currentSort}
+            currentSalaryOnly={currentSalaryOnly}
             currentComparedCvHash={currentComparedCvHash}
             currentWorkPreferencesHash={currentWorkPreferencesHash}
           />
@@ -590,6 +601,7 @@ async function JobList({
   currentPref,
   currentSource,
   currentSort,
+  currentSalaryOnly,
   currentComparedCvHash,
   currentWorkPreferencesHash,
 }: {
@@ -602,6 +614,7 @@ async function JobList({
   currentPref: string;
   currentSource: string;
   currentSort: DashboardSortOption;
+  currentSalaryOnly: boolean;
   currentComparedCvHash: string | null;
   currentWorkPreferencesHash: string | null;
 }) {
@@ -609,6 +622,7 @@ async function JobList({
   // Map the nested recommendedCv label into the flat analysis shape expected by groupJobs
   const jobsWithMappedAnalysis = jobs.map((job) => ({
     ...job,
+    salary: job.salary ?? null,
     analysis: job.analysis
       ? {
           ...job.analysis,
@@ -621,6 +635,7 @@ async function JobList({
   const filteredJobs = filterGroupedJobs(allGroupedJobs, {
     pref: currentPref,
     source: currentSource,
+    salaryOnly: currentSalaryOnly,
   });
   const groupedJobs = sortGroupedJobs(filteredJobs, {
     status: currentStatus,
@@ -637,7 +652,7 @@ async function JobList({
 
   const shouldRenderFilters =
     allGroupedJobs.length > 0 ||
-    Boolean(currentPref || currentSource || currentSort !== "default");
+    Boolean(currentPref || currentSource || currentSalaryOnly || currentSort !== "default");
 
   const wrapWithFilters = (content: React.ReactNode) =>
     shouldRenderFilters ? (
@@ -651,6 +666,7 @@ async function JobList({
           currentPref={currentPref}
           currentSource={currentSource}
           currentSort={currentSort}
+          currentSalaryOnly={currentSalaryOnly}
         />
         {content}
       </div>
@@ -659,7 +675,7 @@ async function JobList({
     );
 
   if (groupedJobs.length === 0) {
-    if (currentQuery || currentPref || currentSource) {
+    if (currentQuery || currentPref || currentSource || currentSalaryOnly) {
       return wrapWithFilters(
         <div className="bg-card border rounded-xl p-12 text-center shadow-sm">
           <h3 className="text-xl font-semibold mb-2">No matching jobs found</h3>
@@ -786,6 +802,7 @@ async function JobList({
             pref: currentPref,
             source: currentSource,
             sort: currentSort,
+            salaryOnly: currentSalaryOnly,
           })
         }
       />

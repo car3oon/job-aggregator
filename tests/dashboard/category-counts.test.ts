@@ -74,6 +74,7 @@ function createPageFixture(
         buildJobSearchWhere: () => ({}),
         normalizeSearchQuery: (q?: string) => q ?? "",
         normalizeFilterParam: (v?: string) => v ?? "",
+        normalizeSalaryFilter: () => false,
         normalizeSortOption: () => "default",
         normalizeSortForStatus: (sort: string) => sort,
         collectAvailableSources: () => [],

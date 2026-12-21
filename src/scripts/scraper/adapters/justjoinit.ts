@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { ScraperAdapter, ScrapedJob } from "../types";
+import { extractJustJoinSalary, extractSalaryFromDomLines } from "../../../lib/job-salary";
 
 export const justJoinItAdapter: ScraperAdapter = {
   sourceName: "JustJoinIT",
@@ -46,6 +47,7 @@ export const justJoinItAdapter: ScraperAdapter = {
                   const company = (offer.companyName || companyObj?.name || "Unknown") as string;
                   const slug = (offer.slug || offer.id || "") as string;
                   const jobUrl = slug ? `https://justjoin.it/offers/${slug}` : url;
+                  const salary = extractJustJoinSalary(offer) ?? undefined;
                   const rawContent = JSON.stringify(offer).toLowerCase();
                   
                   if (title && !jobs.find(j => j.url === jobUrl)) {
@@ -54,6 +56,7 @@ export const justJoinItAdapter: ScraperAdapter = {
                       company,
                       url: jobUrl,
                       source: "JustJoinIT",
+                      ...(salary ? { salary } : {}),
                       rawContent
                     });
                   }
@@ -94,13 +97,13 @@ export const justJoinItAdapter: ScraperAdapter = {
       if (jobs.length === 0) {
         console.log(`[JustJoinIT] Clean API interception failed. Scraping from DOM...`);
         const domJobs = await page.evaluate(() => {
-          const map = new Map<string, { title: string, company: string, url: string, source: string, rawContent: string }>();
-          const links = Array.from(document.querySelectorAll('a[href*="/job-offer/"]'));
+          const map = new Map<string, { title: string, company: string, url: string, source: string, lines: string[], rawContent: string }>();
+          const links = Array.from(document.querySelectorAll('a[href*="/job-offer/"], a[href*="/offers/"]'));
           
           links.forEach(a => {
             const href = (a as HTMLAnchorElement).href;
             if (!map.has(href)) {
-               map.set(href, { title: "", company: "Unknown", url: href, source: "JustJoinIT", rawContent: "" });
+               map.set(href, { title: "", company: "Unknown", url: href, source: "JustJoinIT", lines: [], rawContent: "" });
             }
             const item = map.get(href)!;
             
@@ -109,8 +112,15 @@ export const justJoinItAdapter: ScraperAdapter = {
                item.title = directText;
             }
             
+            // Ascend through wrapper elements belonging strictly to this offer card.
             let parent = a.parentElement;
-            while(parent && parent.innerText.length < 40) {
+            while (
+              parent?.parentElement &&
+              parent.parentElement.innerText.length < 1000 &&
+              Array.from(
+                parent.parentElement.querySelectorAll('a[href*="/job-offer/"], a[href*="/offers/"]'),
+              ).every((el) => (el as HTMLAnchorElement).href === href)
+            ) {
                parent = parent.parentElement;
             }
             
@@ -118,6 +128,9 @@ export const justJoinItAdapter: ScraperAdapter = {
                const fullText = parent.innerText.trim();
                item.rawContent = (item.rawContent + " " + fullText).toLowerCase();
                const lines = fullText.split('\n').filter(Boolean).map(l => l.trim());
+               if (lines.length > item.lines.length) {
+                 item.lines = lines;
+               }
                if (lines.length > 3) {
                  let comp = lines[0];
                  if (comp === "Super offer" || comp === "Live status" || comp.includes("Promoted")) {
@@ -132,9 +145,19 @@ export const justJoinItAdapter: ScraperAdapter = {
           return Array.from(map.values()).filter(j => j.title.length > 0);
         });
         
-        // Deduplicate by URL
-        const unique = new Map();
-        domJobs.forEach(job => unique.set(job.url, job));
+        // Deduplicate by URL and parse card lines outside page.evaluate
+        const unique = new Map<string, ScrapedJob>();
+        domJobs.forEach((job) => {
+          const salary = extractSalaryFromDomLines(job.lines) ?? undefined;
+          unique.set(job.url, {
+            title: job.title,
+            company: job.company,
+            url: job.url,
+            source: job.source,
+            ...(salary ? { salary } : {}),
+            rawContent: job.rawContent,
+          });
+        });
         jobs.push(...Array.from(unique.values()));
       }
 

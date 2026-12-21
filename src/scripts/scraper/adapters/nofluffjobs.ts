@@ -1,5 +1,6 @@
 import { load } from "cheerio";
 import type { ScrapedJob, ScraperAdapter, ScrapedJobStatus } from "../types";
+import { extractNoFluffSalary, normalizeSalaryText } from "../../../lib/job-salary";
 
 const domain = "nofluffjobs.com";
 const sourceName = "NoFluffJobs";
@@ -22,6 +23,7 @@ function strings(value: unknown): string[] {
 function mergeJob(jobs: Map<string, ScrapedJob>, key: string, job: ScrapedJob): void {
   const previous = jobs.get(key);
   if (previous) {
+    if (!previous.salary && job.salary) previous.salary = job.salary;
     if (!previous.rawContent.includes(job.rawContent)) previous.rawContent += ` ${job.rawContent}`;
   } else {
     jobs.set(key, job);
@@ -49,6 +51,7 @@ export function parseNoFluffJobsResponse(value: unknown, jobs = new Map<string, 
     const tiles = record(posting.tiles);
     const skills = Array.isArray(tiles.values) ? tiles.values.map(tile => text(record(tile).value)) : [];
     const salary = record(posting.salary);
+    const formattedSalary = extractNoFluffSalary(posting.salary, posting) ?? undefined;
 
     const locationType = text(location.type).toLowerCase();
     const hybridDesc = text(location.hybridDesc);
@@ -80,7 +83,14 @@ export function parseNoFluffJobsResponse(value: unknown, jobs = new Map<string, 
     ].filter(Boolean).join(" "));
     // The search API returns regional variants of the same offer as separate postings.
     const key = text(posting.reference) || url.href;
-    mergeJob(jobs, key, { title, company, url: url.href, source: sourceName, rawContent: content });
+    mergeJob(jobs, key, {
+      title,
+      company,
+      url: url.href,
+      source: sourceName,
+      ...(formattedSalary ? { salary: formattedSalary } : {}),
+      rawContent: content,
+    });
   }
   return [...jobs.values()];
 }
@@ -147,10 +157,33 @@ export function parseNoFluffJobs(html: string): ScrapedJob[] {
     content.find("*").append(" ");
     const rawContent = normalizeText(content.text());
     const company = normalizeText(card.find(".company-name").text()) || undefined;
-    const job: ScrapedJob = { title, company, url: url.href, source: sourceName, rawContent };
+    const salaryEntries = Array.from(
+      new Set(
+        card
+          .find('[data-cy="salary ranges on the job offer listing"]')
+          .map((_, salaryEl) => normalizeSalaryText($(salaryEl).text()))
+          .get()
+          .filter((entry): entry is string => Boolean(entry)),
+      ),
+    );
+    const salary =
+      normalizeSalaryText(salaryEntries.join(" | ")) ?? undefined;
+    const job: ScrapedJob = {
+      title,
+      company,
+      url: url.href,
+      source: sourceName,
+      ...(salary ? { salary } : {}),
+      rawContent,
+    };
     const previous = jobs.get(job.url);
     // Promoted offers can also appear in the main listing; retain both sets of metadata.
-    jobs.set(job.url, previous ? { ...job, rawContent: `${previous.rawContent} ${rawContent}` } : job);
+    jobs.set(
+      job.url,
+      previous
+        ? { ...job, salary: previous.salary ?? job.salary, rawContent: `${previous.rawContent} ${rawContent}` }
+        : job,
+    );
   });
 
   if (jobs.size > 0) return [...jobs.values()];
